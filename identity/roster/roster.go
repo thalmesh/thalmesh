@@ -23,6 +23,7 @@ type Roster struct {
 	nodes       map[string]NodeView
 	byKey       map[idkey.KeyID]string
 	epochs      map[string]EpochKey
+	claims      map[string]HostClaim
 }
 
 type adminKey struct {
@@ -53,6 +54,7 @@ func newRoster(root RootKey) *Roster {
 		nodes:   map[string]NodeView{},
 		byKey:   map[idkey.KeyID]string{},
 		epochs:  map[string]EpochKey{},
+		claims:  map[string]HostClaim{},
 	}
 }
 

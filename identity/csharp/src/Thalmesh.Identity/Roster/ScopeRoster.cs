@@ -34,6 +34,8 @@ public sealed class ScopeRoster
 
     internal Dictionary<KeyId, RevocationRecord> RevokedKeys { get; } = [];
 
+    internal Dictionary<string, HostClaim> HostClaims { get; } = new(StringComparer.Ordinal);
+
     /// <summary>The valid, unrevoked node with <paramref name="id"/>.</summary>
     public bool TryGetNode(string id, out NodeView node) => nodes.TryGetValue(id, out node!);
 
@@ -125,6 +127,12 @@ public sealed class ScopeRoster
     {
         return RevokedKeys.OrderBy(p => p.Key).Select(p => p.Value).ToList();
     }
+
+    /// <summary>The scheduler claim of a valid host. False: there is none, which counts like a claim without a role.</summary>
+    public bool TryGetClaim(string hostNode, out HostClaim claim) => HostClaims.TryGetValue(hostNode, out claim!);
+
+    /// <summary>Every host's scheduler claim, ordered by node id (ordinal).</summary>
+    public IReadOnlyList<HostClaim> Claims() => HostClaims.Values.OrderBy(c => c.HostNode, StringComparer.Ordinal).ToList();
 
     /// <summary>
     /// Accepts a LeaseRecord (contracts 3.3) when its scope is this roster's, its holder is a valid node,

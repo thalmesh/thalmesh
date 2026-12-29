@@ -1,7 +1,7 @@
 import Foundation
 import ThalmeshMessaging
 
-/// Token rules of contracts 1.1 and the field checks of rule N2.
+/// Token rules of contracts 1.1 and the field checks of rules N2 and C2.
 public enum RosterFields {
     private static func isLower(_ c: UInt8) -> Bool { c >= 0x61 && c <= 0x7a }
     private static func isDigit(_ c: UInt8) -> Bool { c >= 0x30 && c <= 0x39 }
@@ -60,6 +60,11 @@ public enum RosterFields {
     static func peerUserOK(_ n: TMNodeRecord) -> Bool {
         let peer = n.peerNatsUser
         return peer.isEmpty || (isNATSUser(peer) && peer != n.natsUser && n.rolesAllowed.contains(hubRole))
+    }
+
+    /// Rule C2: a SchedulerClaim's own fields.
+    static func claimFieldsOK(_ c: TMSchedulerClaim) -> Bool {
+        isNodeID(c.hostNodeID) && (c.schedulerRole.isEmpty || isRole(c.schedulerRole)) && c.epoch > 0
     }
 
     /// Rule N2: a NodeRecord's own fields.

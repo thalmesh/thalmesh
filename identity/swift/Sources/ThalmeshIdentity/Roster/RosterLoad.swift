@@ -16,6 +16,7 @@ struct RosterLoader {
     var revocations: [Parsed<TMRevocationRecord>] = []
     var nodeRecords: [Parsed<TMNodeRecord>] = []
     var epochRecords: [Parsed<TMEpochKeyRecord>] = []
+    var claimRecords: [Parsed<TMSchedulerClaim>] = []
     /// The admins V4 matches node records against (set with the A2
     /// exemption, used by the revocation pass too).
     var fieldAdmins: [KeyID: Roster.AdminKey] = [:]
@@ -48,6 +49,8 @@ struct RosterLoader {
             epochRecords += parse(index, sr, TMEpochKeyRecord.self, scopeOf: \.scope)
         case .revocation:
             revocations += parse(index, sr, TMRevocationRecord.self, scopeOf: \.scope)
+        case .schedulerClaim:
+            claimRecords += parse(index, sr, TMSchedulerClaim.self, scopeOf: \.scope)
         case .lease:
             _ = parse(index, sr, TMLeaseRecord.self, scopeOf: \.scope)
         default:
@@ -82,7 +85,7 @@ extension Roster {
     /// `now` (unix ms). Records that fail a rule are left out and listed; the
     /// rest stand on their own, so one bad record never hides a good one. The
     /// passes run in the order of SPEC 2.1: scope, admins, revocations,
-    /// nodes, epoch keys.
+    /// nodes, epoch keys, scheduler claims.
     public static func load(
         root: RootKey,
         records: [TMSignedRecord],
@@ -101,6 +104,7 @@ extension Roster {
         }
         loader.nodePass()
         loader.epochPass()
+        loader.claimPass()
         return (loader.roster, loader.rejected.sorted { $0.index < $1.index })
     }
 }

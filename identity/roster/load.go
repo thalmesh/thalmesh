@@ -56,7 +56,8 @@ func (l *loader) reject(p parsed, rule, format string, args ...any) {
 // Load verifies records against root and builds the scope's roster at time
 // nowMs. Records that fail a rule are left out and listed; the rest stand
 // on their own, so one bad record never hides a good one. The passes run in
-// the order of SPEC.md 3.2: scope, admins, revocations, nodes, epoch keys.
+// the order of SPEC.md 3.2: scope, admins, revocations, nodes, epoch keys,
+// scheduler claims.
 func Load(root RootKey, records []*thalmeshv1.SignedRecord, nowMs int64) (*Roster, []Rejected) {
 	l := &loader{root: root, nowMs: nowMs, byType: map[thalmeshv1.RecordType][]parsed{}, r: newRoster(root),
 		revokedBy: map[idkey.KeyID]revocation{}}
@@ -74,6 +75,7 @@ func Load(root RootKey, records []*thalmeshv1.SignedRecord, nowMs int64) (*Roste
 	}
 	l.nodePass()
 	l.epochPass()
+	l.claimPass()
 	return l.r, l.rejected
 }
 
@@ -112,6 +114,8 @@ func newRecord(t thalmeshv1.RecordType) proto.Message {
 		return &thalmeshv1.RevocationRecord{}
 	case thalmeshv1.RecordType_RECORD_TYPE_LEASE:
 		return &thalmeshv1.LeaseRecord{}
+	case thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM:
+		return &thalmeshv1.SchedulerClaim{}
 	}
 	return nil
 }
