@@ -118,9 +118,9 @@ public sealed class HubMoveReplayTests
                 most = Math.Max(most, (ulong)stream.Info.State.Messages);
                 reads++;
             }
-            catch (NatsJSException)
+            catch (Exception e) when (e is NatsJSException or NatsNoRespondersException)
             {
-                // Retried: a slow server under load is not the claim under test.
+                // Retried: a slow server under load, or JetStream not answering yet, is not the claim under test.
             }
 
             await Task.Delay(500, ct);

@@ -36,9 +36,25 @@ public sealed class MailboxPullerPartialBatchTests
         Assert.Single(log.Lines);
         Assert.Equal(1L, puller.Failures["scope-a"]);
 
-        var consumer = await hubJs.GetConsumerAsync("MAIL", "mb-" + Mailbox);
-        Assert.Equal(1UL, consumer.Info.AckFloor.StreamSeq);
-        Assert.Equal(2, consumer.Info.NumAckPending);
+        // The hub ack of message 1 reaches the server asynchronously: wait for it rather than read the state once.
+        var (ackFloor, ackPending) = await ConsumerStateAsync(hubJs, expectedFloor: 1UL);
+        Assert.Equal(1UL, ackFloor);
+        Assert.Equal(2, ackPending);
+    }
+
+    private static async Task<(ulong AckFloor, long AckPending)> ConsumerStateAsync(NatsJSContext js, ulong expectedFloor)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (true)
+        {
+            var info = (await js.GetConsumerAsync("MAIL", "mb-" + Mailbox)).Info;
+            if (info.AckFloor.StreamSeq >= expectedFloor || DateTime.UtcNow >= deadline)
+            {
+                return (info.AckFloor.StreamSeq, info.NumAckPending);
+            }
+
+            await Task.Delay(100);
+        }
     }
 
     private sealed class FailingHandler(int failOn) : IMailHandler
