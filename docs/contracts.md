@@ -243,13 +243,14 @@ What each component does with it:
 Protos in `thalmesh.local.v1` (step 4, in thalmesh-messaging):
 ```
 SendResult  { bytes envelope_id; uint64 seq; State state; string reason; }
-  State: QUEUED (filed in OUTBOX, durable) | REJECTED (reason: unknown kind, scope policy, no epoch key for destination, revoked, bad destination, too large)
+  State: QUEUED (filed in OUTBOX, durable) | REJECTED (reason: unknown kind, scope policy, no epoch key for destination, destination not in the verified roster, bad destination, too large)
 EnvelopeState { bytes envelope_id; string scope; Phase phase; int64 at_unix_ms; uint32 attempts; string reason; }
   Phase: QUEUED | PUBLISHED (MAIL PubAck seen) | ACKED (e2e ack) | EXPIRED | DROPPED
 ```
 - **The send reply comes after the OUTBOX write** (KV, sync_interval always), within the old 3 s budget. QUEUED is the old "enqueued".
   - There is no "held": hold, pacing, quiet hours and away batching stay above the transport, in the host client.
 - **Destination:** the client sets `Body.destination` (mailbox or role) and looks mailboxes up with `local.v1.ctl.roster.get`. Node ids are never sent as destinations.
+- **A destination outside the verified roster fails at once** (decided 2026-12-29): a well-formed mailbox that is not in the scope's verified roster (never enrolled, revoked, or a node of another scope) gets REJECTED with reason `destination not in the verified roster` and nothing is filed. The agent never accepts such a send to drop it silently later. A malformed or missing destination is `bad destination`. Mail already queued when its destination is revoked is DROPPED with reason `revoked` (1.8, delivery events).
 - **Ordering fields:** the client sets `lane`, `unordered`, `once`, `expires_at_unix_ms`, `re`, `message_class`, `kind`, `payload`, `test`. The agent assigns `seq` per (scope, lane) and refuses a Body that has seq or envelope_id set.
 
 ### 2.3 LOCAL_IN, delivery to handlers
@@ -439,7 +440,7 @@ Resend rule: the same bytes go out each time, until ACKED or the deadline (7 d; 
   - New kinds are additive PRs to thalmesh-messaging, small, in batches per group.
   - Reason: a JSON bridge would freeze the host client's JSON as the cross-language wire, which the app and the C# side would then have to parse untyped.
 - **The reply on `local.v1.out` is NATS request/reply with a `thalmesh.local.v1.SendResult`,** not an empty body with an error header.
-  - REJECTED carries the reason.
+  - REJECTED carries the reason. It is final: the bus returns it to the caller at once (a revoked or unknown destination included, 2.2), and the host client does not retry it or report it as sent.
   - "No responders" or a timeout means the agent is down. The bus returns an error and the host client keeps the message in its own outbox (its existing transport) or retries.
 - **envelope_id and seq are assigned by the agent. The client leaves both empty.** Do not derive envelope_id from the client's own message id. Hubs see envelope_id, and `sha256(<host>-<epoch>-<seq>)` can be computed by anyone who guesses host names, so it would tie mail to a host.
   - Idempotency: the client sends its own message id in the request header `Thalmesh-Idempotency-Key`.

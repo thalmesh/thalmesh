@@ -87,7 +87,7 @@ public sealed class HubMoveReplayTests
 
     private static async Task<Body> ReadLocalInAsync(NatsConnection host, TimeSpan wait, CancellationToken ct)
     {
-        var consumer = await new NatsJSContext(host).CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
+        var consumer = await LocalInConsumer.CreateAsync(new NatsJSContext(host), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
         var deadline = DateTime.UtcNow + wait;
         while (DateTime.UtcNow < deadline)
         {
@@ -118,9 +118,9 @@ public sealed class HubMoveReplayTests
                 most = Math.Max(most, (ulong)stream.Info.State.Messages);
                 reads++;
             }
-            catch (NatsJSException)
+            catch (Exception e) when (e is NatsJSException or NatsNoRespondersException)
             {
-                // Retried: a slow server under load is not the claim under test.
+                // Retried: a slow server under load, or JetStream not answering yet, is not the claim under test.
             }
 
             await Task.Delay(500, ct);

@@ -17,7 +17,7 @@ public sealed class SendPolicyTests
         var h = new SendHarness();
         var reply = await h.SendAsync(SendHarness.Note(mailbox: SendHarness.MailboxB), "work");
 
-        Assert.Equal((SendState.Rejected, "bad destination"), (reply.State, reply.Reason));
+        Assert.Equal((SendState.Rejected, Recipient.NotInRoster), (reply.State, reply.Reason));
         AssertNothingSent(h);
     }
 
@@ -80,7 +80,7 @@ public sealed class SendPolicyTests
             case "envelope_id set": b.EnvelopeId = ByteString.CopyFrom(new byte[16]); break;
             case "seq set": b.Seq = 4; break;
             case "bad lane": b.Lane = "Main/1"; return ("scope-a", b.Kind, b, "bad lane");
-            case "unknown mailbox": b.Destination.Mailbox = "mbx0000000000z"; return ("scope-a", b.Kind, b, "bad destination");
+            case "unknown mailbox": b.Destination.Mailbox = "mbx0000000000z"; return ("scope-a", b.Kind, b, Recipient.NotInRoster);
             case "bad mailbox": b.Destination.Mailbox = "node-b"; return ("scope-a", b.Kind, b, "bad destination");
             case "no destination": b.Destination = null; return ("scope-a", b.Kind, b, "bad destination");
             case "no role holder": b.Destination = new Destination { Role = "assistant" }; return ("scope-a", b.Kind, b, "no holder for role");

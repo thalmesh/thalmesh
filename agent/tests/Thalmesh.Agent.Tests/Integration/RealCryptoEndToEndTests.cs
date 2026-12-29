@@ -42,7 +42,7 @@ public sealed class RealCryptoEndToEndTests
         var reply = Proto.SendResult.Parser.ParseFrom((await host.RequestAsync<byte[], byte[]>("local.v1.out.scope-a.assistant.note", body.ToByteArray())).Data);
         Assert.Equal(Proto.SendState.Queued, reply.State);
 
-        var consumer = await new NatsJSContext(await mesh.ConnectAsync("node-b", "host", "_INBOX_host")).CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, cts.Token);
+        var consumer = await LocalInConsumer.CreateAsync(new NatsJSContext(await mesh.ConnectAsync("node-b", "host", "_INBOX_host")), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, cts.Token);
         Body? delivered = null;
         for (var i = 0; i < 20 && delivered is null; i++)
         {
