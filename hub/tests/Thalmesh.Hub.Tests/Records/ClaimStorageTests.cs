@@ -71,6 +71,22 @@ public sealed class ClaimStorageTests
     }
 
     [Fact]
+    public void AClaimThatEvaluationRefusesReplacesNothing()
+    {
+        var (t, b) = Setup();
+        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin, "node-a", "dispatcher", 1)));
+        var genuine = Claim(t.Admin, "node-a", "dispatcher", 2);
+        var tampered = genuine.Clone();
+        tampered.Signature.Algorithm = SignatureAlgorithm.Unspecified;
+        Assert.Equal(PutOutcome.Refused, Put(b, tampered));
+
+        // The last role counts for the protobuf parser, but the first is not UTF-8.
+        var notUtf8 = t.Admin.Sign(RecordType.SchedulerClaim, [0x1a, 0x01, 0xff, .. genuine.Record.ToByteArray()]);
+        Assert.Equal((PutOutcome.Refused, "record does not decode"), (b.Check(notUtf8).Outcome, b.Check(notUtf8).Verdict.Reason));
+        Assert.Equal(PutOutcome.Stored, Put(b, genuine));
+    }
+
+    [Fact]
     public void TheCapCountsSlotsNotChangesAndARootRevocationEndsThem()
     {
         var (t, b) = Setup();

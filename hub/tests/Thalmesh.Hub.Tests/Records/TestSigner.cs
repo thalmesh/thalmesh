@@ -24,9 +24,11 @@ internal sealed class TestSigner
     public string KeyIdHex => Convert.ToHexStringLower(KeyId);
 
     /// <summary>Signs a record message under the contract's record signature input.</summary>
-    public SignedRecord Sign(RecordType type, IMessage record)
+    public SignedRecord Sign(RecordType type, IMessage record) => Sign(type, record.ToByteArray());
+
+    /// <summary>Signs these exact record bytes.</summary>
+    public SignedRecord Sign(RecordType type, byte[] bytes)
     {
-        var bytes = record.ToByteArray();
         var sig = key.SignData(P256.RecordSignatureInput((int)type, bytes), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         return new SignedRecord
         {

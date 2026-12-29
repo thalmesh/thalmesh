@@ -109,6 +109,16 @@ internal sealed class RealScope : IDisposable
         RecordType.SchedulerClaim,
         new SchedulerClaim { Scope = Scope, HostNodeId = host, SchedulerRole = role, Epoch = epoch, IssuedAtUnixMs = 4_000 });
 
+    /// <summary>A claim record with these exact record bytes, signed by admin "a" or "b".</summary>
+    public SignedRecord RawClaim(string signer, byte[] record)
+    {
+        var key = signer == "a" ? admin : adminB;
+        var signed = RosterRecords.Sign(key, RecordType.SchedulerClaim, new SchedulerClaim());
+        signed.Record = ByteString.CopyFrom(record);
+        signed.Signature.Value = ByteString.CopyFrom(key.Sign(RosterRecords.Context, RosterRecords.SignatureInput(RecordType.SchedulerClaim, record)));
+        return signed;
+    }
+
     /// <summary>node's identity key (to sign records as that node in tests).</summary>
     public IdentityPrivateKey IdentityKey(string node) => identities[node];
 

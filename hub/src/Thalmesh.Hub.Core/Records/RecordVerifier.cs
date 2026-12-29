@@ -46,7 +46,7 @@ public sealed class RecordVerifier : IRecordVerifier
             return VerifyResult.No("missing or unknown signature");
         }
 
-        if (s.CalculateSize() > (s.Type == RecordType.EpochKey ? PutPrecheck.MaxEpochRecordBytes : PutPrecheck.MaxRecordBytes))
+        if (s.CalculateSize() > (PutPrecheck.IsSmall(s.Type) ? PutPrecheck.MaxSmallRecordBytes : PutPrecheck.MaxRecordBytes))
         {
             return VerifyResult.No("record too large");
         }
@@ -58,7 +58,7 @@ public sealed class RecordVerifier : IRecordVerifier
 
         try
         {
-            return s.Type switch
+            var v = s.Type switch
             {
                 RecordType.Scope => VerifyScope(s),
                 RecordType.Admin => VerifyAdmin(s),
@@ -68,6 +68,9 @@ public sealed class RecordVerifier : IRecordVerifier
                 RecordType.SchedulerClaim => ClaimRules.Verify(s, state, scope, this),
                 _ => VerifyResult.No($"record type {s.Type} is not a roster record"),
             };
+
+            // As strict as evaluation: a record that Load rejects must not take the place of one that counts.
+            return v.Ok && !RosterRecords.IsWellFormed(s) ? VerifyResult.No("record does not decode") : v;
         }
         catch (InvalidProtocolBufferException)
         {

@@ -8,6 +8,8 @@ namespace Thalmesh.Hub.Tests.Nats;
 /// <summary>A nats-server on loopback, started from a config file and killed on dispose.</summary>
 internal sealed class NatsServerProcess : IAsyncDisposable
 {
+    private static readonly HashSet<int> HandedOut = [];
+
     private readonly Process process;
     private readonly StringBuilder log = new();
 
@@ -50,12 +52,34 @@ internal sealed class NatsServerProcess : IAsyncDisposable
         return s;
     }
 
-    /// <summary>A free TCP port on 127.0.0.1, as host:port.</summary>
+    /// <summary>
+    /// A TCP address on 127.0.0.1 nobody listens on, as host:port, never the same one twice. The port is below the
+    /// range systems take the ports of outgoing connections from, so no client gets it before the server starts.
+    /// </summary>
     public static string FreeAddress()
     {
-        using var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        return $"127.0.0.1:{((IPEndPoint)l.LocalEndpoint).Port}";
+        while (true)
+        {
+            var port = Random.Shared.Next(20_000, 32_000);
+            lock (HandedOut)
+            {
+                if (!HandedOut.Add(port))
+                {
+                    continue;
+                }
+            }
+
+            try
+            {
+                using var l = new TcpListener(IPAddress.Loopback, port);
+                l.Start();
+                return $"127.0.0.1:{port}";
+            }
+            catch (SocketException)
+            {
+                // taken: try another
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()

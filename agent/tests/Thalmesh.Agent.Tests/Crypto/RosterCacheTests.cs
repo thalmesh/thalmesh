@@ -108,7 +108,7 @@ public sealed class RosterCacheTests(ITestOutputHelper output) : IDisposable
             Scope = RealScope.Scope,
             NodeId = "node-b",
             EpochKeyId = ByteString.CopyFrom(new byte[16]),
-            PublicKey = ByteString.CopyFrom(new byte[RecordCheck.MaxEpochBytes]),
+            PublicKey = ByteString.CopyFrom(new byte[RecordCheck.MaxSmallBytes]),
             CreatedAtUnixMs = now,
         });
 
