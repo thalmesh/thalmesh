@@ -10,6 +10,8 @@ namespace Thalmesh.Agent.Tests.Integration;
 /// </summary>
 internal sealed class NatsServerProcess : IDisposable
 {
+    private const string Ready = "Server is ready";
+    private static readonly HashSet<int> HandedOut = [];
     private Process process;
     private string pid;
     private bool suspended;
@@ -46,11 +48,34 @@ internal sealed class NatsServerProcess : IDisposable
         }
     }
 
+    /// <summary>
+    /// A port nobody listens on, never the same one twice. It is below the range systems take the ports of outgoing
+    /// connections from, so no client gets it before the server starts.
+    /// </summary>
     public static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        while (true)
+        {
+            var port = Random.Shared.Next(20_000, 32_000);
+            lock (HandedOut)
+            {
+                if (!HandedOut.Add(port))
+                {
+                    continue;
+                }
+            }
+
+            try
+            {
+                using var listener = new TcpListener(IPAddress.Loopback, port);
+                listener.Start();
+                return port;
+            }
+            catch (SocketException)
+            {
+                // taken: try another
+            }
+        }
     }
 
     /// <summary>A fresh temp folder for a server.</summary>
@@ -75,8 +100,16 @@ internal sealed class NatsServerProcess : IDisposable
     public static async Task<NatsServerProcess> StartFileAsync(string dir, int port, string conf)
     {
         var server = new NatsServerProcess(dir, port, conf);
-        await server.WaitListeningAsync();
-        return server;
+        try
+        {
+            await server.WaitReadyAsync(starts: 1);
+            return server;
+        }
+        catch
+        {
+            server.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Kills the server (kill -9) and keeps its folder.</summary>
@@ -106,16 +139,20 @@ internal sealed class NatsServerProcess : IDisposable
         }
     }
 
-    /// <summary>What the server logged so far.</summary>
-    public string Log() => File.ReadAllText(Path.Combine(Dir, "server.log"));
+    /// <summary>What the server logged so far; empty when it ended before it opened its log.</summary>
+    public string Log() => File.Exists(Path.Combine(Dir, "server.log")) ? File.ReadAllText(Path.Combine(Dir, "server.log")) : string.Empty;
+
+    /// <summary>How many config reloads the server has finished.</summary>
+    public int Reloads() => Log().Split("Reloaded server configuration").Length - 1;
 
     /// <summary>Starts the same server again on the same port, config and store.</summary>
     public async Task RestartAsync()
     {
         Stop();
         process.Dispose();
+        var before = Starts();
         (process, pid) = Launch(Dir, Conf);
-        await WaitListeningAsync();
+        await WaitReadyAsync(before + 1);
     }
 
     public void Dispose()
@@ -151,27 +188,28 @@ internal sealed class NatsServerProcess : IDisposable
         return (shell, shell.StandardOutput.ReadLine() ?? throw new InvalidOperationException("nats-server did not start"));
     }
 
-    private async Task WaitListeningAsync()
-    {
-        for (var i = 0; i < 100; i++)
-        {
-            if (process.HasExited)
-            {
-                throw new InvalidOperationException("nats-server exited: " + await File.ReadAllTextAsync(Path.Combine(Dir, "server.log")));
-            }
+    // How often a server has come up with this folder's log (a restart appends to it).
+    private int Starts() => Log().Split(Ready).Length - 1;
 
-            try
+    // Waits for this server's own word that it listens. A connect to the port would also succeed when another process
+    // holds it, and the test would then talk to that one.
+    private async Task WaitReadyAsync(int starts)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            if (Starts() >= starts)
             {
-                using var client = new TcpClient();
-                await client.ConnectAsync(IPAddress.Loopback, Port);
                 return;
             }
-            catch (SocketException)
+
+            if (process.HasExited)
             {
-                await Task.Delay(100);
+                throw new InvalidOperationException("nats-server exited: " + Log());
             }
+
+            await Task.Delay(50);
         }
 
-        throw new TimeoutException("nats-server did not listen");
+        throw new TimeoutException("nats-server did not come up: " + Log());
     }
 }

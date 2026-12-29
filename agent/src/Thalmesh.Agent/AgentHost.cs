@@ -17,11 +17,15 @@ public static class AgentHost
 {
     /// <summary>Runs the agent; returns the process exit code.</summary>
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    public static async Task<int> RunAsync(AgentConfig config, CancellationToken ct)
+    public static Task<int> RunAsync(AgentConfig config, CancellationToken ct) => RunAsync(config, Console.Error, ct);
+
+    /// <summary>As the public one, with the place its own lines go to.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static async Task<int> RunAsync(AgentConfig config, TextWriter output, CancellationToken ct)
     {
         if (IdentityBinding.Roots(config, out var why) is not { } roots || !KeysPresent(config, out why))
         {
-            await Console.Error.WriteLineAsync("thalmesh-agent: no identity for this node (" + why + "); not starting.");
+            await output.WriteLineAsync("thalmesh-agent: no identity for this node (" + why + "); not starting.");
             return 3;
         }
 
@@ -29,12 +33,15 @@ public static class AgentHost
         var opened = new List<NatsConnection>();
         try
         {
-            if (await StopDuringStart.RunAsync(() => ConnectAllAsync(config, opened, ct), ct, Console.Error) is not { } connections)
+            var runtime = await StopDuringStart.RunAsync(
+                async () => await BuildAsync(config, roots, await ConnectAllAsync(config, opened, ct), ct),
+                ct,
+                output);
+            if (runtime is null)
             {
                 return 0;
             }
 
-            var runtime = await BuildAsync(config, roots, connections, ct);
             await runtime.RunAsync(ct);
             return 0;
         }
