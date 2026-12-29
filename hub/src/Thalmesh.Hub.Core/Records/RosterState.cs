@@ -12,7 +12,7 @@ namespace Thalmesh.Hub.Records;
 /// the library evaluates the whole set from those <see cref="VerifiedRecord"/>s without checking signatures again.
 /// The hub's own storage rules (signer bounds, the root revocation check at put) read the stored records through
 /// <see cref="RosterIndex"/>. A state is built once per change and then only read: <see cref="Add"/> and
-/// <see cref="RemoveEpoch"/> belong to the building, before the state is handed to any other thread.
+/// <see cref="RemoveReplaced"/> belong to the building, before the state is handed to any other thread.
 /// </summary>
 public sealed class RosterState
 {
@@ -145,10 +145,15 @@ public sealed class RosterState
         return c;
     }
 
-    /// <summary>Drops a stored EpochKeyRecord that a newer one of the same node and key replaced.</summary>
-    public void RemoveEpoch(SignedRecord s)
+    /// <summary>Drops a stored EpochKeyRecord or SchedulerClaim that a newer one under the same key replaced.</summary>
+    public void RemoveReplaced(SignedRecord s)
     {
         evaluated = null;
+        if (s.Type == RecordType.SchedulerClaim)
+        {
+            index.RemoveClaim(s);
+        }
+
         EpochRecords.RemoveAll(e => e.Signed.Equals(s));
         verified.RemoveAll(v => v.Stored.Equals(s));
     }

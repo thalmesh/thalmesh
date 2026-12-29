@@ -9,7 +9,7 @@ namespace Thalmesh.Agent.Crypto;
 /// The checks a roster record must pass to be stored, on the record and the stored naming records alone (contracts
 /// 3.3): no unknown fields in its envelope and at most 8 KiB (an epoch record at most 1 KiB), its scope, a signer whose kind fits the record type
 /// (Scope and Admin records from the root only; Revocation records from the root or an admin key named by a stored
-/// root-signed AdminRecord; NodeRecords from such an admin key; EpochKeyRecords only from the identity key that a stored admin-signed
+/// root-signed AdminRecord; NodeRecords and SchedulerClaims from such an admin key; EpochKeyRecords only from the identity key that a stored admin-signed
 /// NodeRecord names for the record's own node, and not more than 2 minutes ahead of this clock), a signer without a
 /// counting root revocation, and a signature that verifies. Other revocations and supersession are evaluation
 /// questions (RosterLoader), never asked here; the per-signer cap is the copy's (<see cref="SignerCap"/>).
@@ -56,7 +56,7 @@ internal static class RecordCheck
                 return isRoot ? root.PublicKey : null;
             case RecordType.Revocation:
                 return isRoot ? root.PublicKey : named.Admins.GetValueOrDefault(signer);
-            case RecordType.Node or RecordType.SchedulerClaim:
+            case RecordType.Node or RecordType.SchedulerClaim: // admins only
                 return named.Admins.GetValueOrDefault(signer);
             case RecordType.EpochKey:
                 var epoch = EpochKeyRecord.Parser.ParseFrom(record.Record);

@@ -127,6 +127,27 @@ public sealed class RosterMonotoneTests : IDisposable
 
         Assert.True(rosters.Verified(RealScope.Scope)!.TryGetClaim("node-a", out var claim));
         Assert.Equal("dispatcher", claim.SchedulerRole);
+
+        // A higher epoch replaces it, a lower one changes nothing, and a root revocation of the admin purges it.
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "node-a", "dispatcher", 3)]));
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "node-a", "dispatcher", 2)]));
+        var kept = Assert.Single(copy.Records(RealScope.Scope), r => r.Type == RecordType.SchedulerClaim);
+        Assert.Equal(3UL, SchedulerClaim.Parser.ParseFrom(kept.Record).Epoch);
+        await copy.OfferAsync(RealScope.Scope, [scope.Revocation("root", scope.AdminA, string.Empty)]);
+        Assert.DoesNotContain(copy.Records(RealScope.Scope), r => r.Type == RecordType.SchedulerClaim);
+    }
+
+    [Fact]
+    public async Task TheClaimCapCountsSlotsNotChanges()
+    {
+        var (copy, _) = Fresh();
+        await copy.OfferAsync(RealScope.Scope, scope.Records);
+        var claims = Enumerable.Range(0, SignerCap.PerType).Select(i => scope.Claim("a", "host-" + i, "dispatcher", 1)).ToList();
+        Assert.Equal(SignerCap.PerType, await copy.OfferAsync(RealScope.Scope, claims));
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "host-over", "dispatcher", 1)]));
+        Assert.Equal(1, copy.SignerCapRefusals);
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "host-0", "dispatcher", 2)]));
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "host-0", "dispatcher", 3)]));
     }
 
     private static async Task<int> OfferEachAsync(RosterCopy copy, IEnumerable<SignedRecord> records)

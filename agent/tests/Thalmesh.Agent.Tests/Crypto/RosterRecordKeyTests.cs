@@ -23,9 +23,21 @@ public sealed class RosterRecordKeyTests : IDisposable
     }
 
     [Fact]
+    public void AClaimKey_IsHostSignerAndRole()
+    {
+        var prefix = "claim.node-a." + Convert.ToHexStringLower(scope.AdminA.Span) + ".";
+        Assert.Equal(prefix + "dispatcher", RosterRecordKey.Of(scope.Claim("a", "node-a", "dispatcher", 1)));
+        Assert.Equal(prefix + "-", RosterRecordKey.Of(scope.Claim("a", "node-a", string.Empty, 1)));
+        Assert.Null(RosterRecordKey.Of(scope.Claim("a", "node-a", "-", 1)));
+        Assert.Null(RosterRecordKey.Of(scope.Claim("a", "node-a", "Not A Role", 1)));
+        Assert.Null(RosterRecordKey.Of(scope.Claim("a", "Not A Node", "dispatcher", 1)));
+        Assert.Null(RosterRecordKey.Of(scope.Claim("a", "node-a", "dispatcher", 0)));
+    }
+
+    [Fact]
     public void EveryOtherKey_EndsInTheFirst16BytesOfTheSignedPartsHash()
     {
-        foreach (var record in scope.Records.Append(scope.Claim("a", "node-a", "dispatcher", 1)).Where(r => r.Type != Thalmesh.Messaging.V1.RecordType.Revocation))
+        foreach (var record in scope.Records.Where(r => r.Type != Thalmesh.Messaging.V1.RecordType.Revocation))
         {
             var input = new byte[1 + record.Record.Length + record.Signature.KeyId.Length];
             input[0] = (byte)record.Type;

@@ -9,7 +9,7 @@ namespace Thalmesh.Agent.Crypto;
 /// <summary>
 /// This node's copy of each scope's roster, in the AGENT-account bucket ROSTER_&lt;scope&gt; (contracts 1.5, 3.3).
 /// Storage is monotone: a record is stored when it passes the checks on the record alone (<see cref="RecordCheck"/>)
-/// and is never replaced by another, so the order records arrive in changes only timing, never the end state; which
+/// and is never replaced by another (except a claim by its signer's higher one for the same host and role), so the order records arrive in changes only timing, never the end state; which
 /// records count is decided by the identity library's loader over everything stored. A batch is checked in passes, so
 /// a record whose signer is named by a record later in the same batch is still stored. Offers of one scope run one
 /// at a time. Two bounds apply on top: records signed by a key with a counting root revocation are refused, and the
@@ -57,7 +57,7 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
             var state = StateOf(scope, root, now);
             state.Settle(Records(scope), now);
             var changes = 0;
-            var pending = offered.Where(r => RosterRecordKey.Of(r) is { } key && !Holds(scope, key)).ToList();
+            var pending = offered.Where(r => RosterRecordKey.Of(r) is not null && !Settled(scope, r)).ToList();
             for (var progress = true; progress && pending.Count > 0;)
             {
                 var passing = pending.Where(r => RecordCheck.Passes(r, root, state.Named, now))
@@ -119,11 +119,15 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
         }
     }
 
-    private bool Holds(string scope, string key)
+    // Whether the copy needs nothing from record: its key is held by the same record or by one it does not replace.
+    private bool Settled(string scope, SignedRecord record) =>
+        Held(scope, record.Key()) is { } stored && !RosterRecordKey.Replaces(record, stored);
+
+    private SignedRecord? Held(string scope, string key)
     {
         lock (gate)
         {
-            return copies.TryGetValue(scope, out var copy) && copy.ContainsKey(key);
+            return copies.TryGetValue(scope, out var copy) ? copy.GetValueOrDefault(key) : null;
         }
     }
 
@@ -135,12 +139,14 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
 
     private async Task<bool> StoreCappedAsync(string scope, SignedRecord record, CopyState state, CancellationToken ct)
     {
-        if (Holds(scope, record.Key()))
+        if (Settled(scope, record))
         {
             return false;
         }
 
-        if (!state.Cap.TryTake(record))
+        // A claim that replaces its signer's lower one takes no new place.
+        var replaces = Held(scope, record.Key()) is not null;
+        if (!replaces && !state.Cap.TryTake(record))
         {
             Interlocked.Increment(ref signerCapRefusals);
             warn?.Invoke("ROSTER_" + scope + ": " + record.Type + " record refused (signer_cap: its signer holds " + SignerCap.PerType + ")");
@@ -154,7 +160,7 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
         }
         finally
         {
-            if (!stored)
+            if (!stored && !replaces)
             {
                 state.Cap.Release(record);
             }
@@ -219,12 +225,12 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
 
     private async Task<bool> StoreAsync(string scope, SignedRecord record, CancellationToken ct)
     {
-        var key = record.Key();
-        if (Holds(scope, key))
+        if (Settled(scope, record))
         {
             return false;
         }
 
+        var key = record.Key();
         await buckets[scope].PutAsync(key, record.ToByteArray(), ct);
         lock (gate)
         {

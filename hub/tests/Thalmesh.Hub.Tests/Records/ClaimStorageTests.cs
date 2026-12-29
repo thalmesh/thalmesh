@@ -9,18 +9,29 @@ public sealed class ClaimStorageTests
     private const string Nk1 = "UB6GI4QNE5ZNU7LM2RXMPIXXCEZRSXAMDDAZWYM46CCTUX6QGVEK2RMN";
 
     [Fact]
-    public void EveryDistinctClaimStaysAndTheHighestEpochCounts()
+    public void OneClaimPerHostSignerAndRoleStaysTheHighestInAnyOrder()
     {
         var (t, b) = Setup();
         var second = Claim(t.Admin, "node-a", "other-scheduler", 2);
         Assert.Equal(PutOutcome.Stored, Put(b, second));
-        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin, "node-a", "dispatcher", 1))); // an older one arriving late
+        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin, "node-a", "dispatcher", 1))); // another role: a slot of its own
+        Assert.Equal(PutOutcome.Superseded, Put(b, Claim(t.Admin, "node-a", "other-scheduler", 1))); // an older one arriving late
         Assert.Equal(PutOutcome.Identical, Put(b, second));
         Assert.Equal(PutOutcome.Identical, Put(b, Claim(t.Admin, "node-a", "other-scheduler", 2))); // the same, signed again
 
         Assert.Equal(2, b.Entries.Count(e => e.Key.StartsWith("claim.node-a.", StringComparison.Ordinal)));
         Assert.True(b.State.Roster.TryGetClaim("node-a", out var claim));
         Assert.Equal(("other-scheduler", 2UL, false), (claim.SchedulerRole, claim.Epoch, claim.Conflict));
+
+        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin, "node-a", "dispatcher", 2))); // replaces epoch 1 and conflicts
+        Assert.Equal(2, b.Entries.Count(e => e.Record.Type == RecordType.SchedulerClaim));
+        Assert.True(b.State.Roster.TryGetClaim("node-a", out claim));
+        Assert.True(claim.Conflict);
+
+        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin, "node-a", "", 3))); // released: the slot of "no scheduler"
+        Assert.Equal(3, b.Entries.Count(e => e.Record.Type == RecordType.SchedulerClaim));
+        Assert.True(b.State.Roster.TryGetClaim("node-a", out claim));
+        Assert.Equal((string.Empty, 3UL, false), (claim.SchedulerRole, claim.Epoch, claim.Conflict));
     }
 
     [Fact]
@@ -55,25 +66,35 @@ public sealed class ClaimStorageTests
     public void ABadShapeIsRefused(string host, string role, ulong epoch)
     {
         var (t, b) = Setup();
-        Assert.Equal(PutOutcome.Refused, Put(b, Claim(t.Admin, host, role, epoch)));
+        var (v, o) = b.Check(Claim(t.Admin, host, role, epoch));
+        Assert.Equal((PutOutcome.Refused, "scope, host node id, scheduler role or epoch is not valid"), (o, v.Reason));
     }
 
     [Fact]
-    public void AnAdminKeyStoresAtMostTheCapOfClaimsAndNothingAfterARootRevocation()
+    public void TheCapCountsSlotsNotChangesAndARootRevocationEndsThem()
     {
         var (t, b) = Setup();
         Put(b, t.AdminRecord(admin: t.Admin2));
-        for (var epoch = 1; epoch <= SignerBounds.Cap; epoch++)
+        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin, "node-a", "dispatcher", 1)));
+        for (var i = 1; i < SignerBounds.Cap; i++)
         {
-            b.Set($"claim.node-a.{epoch}", b.Revision + 1, Claim(t.Admin, "node-a", "dispatcher", (ulong)epoch)); // stored as a put would
+            var claim = Claim(t.Admin, $"n-{i}", "dispatcher", 1);
+            b.Set($"claim.n-{i}.{t.Admin.KeyIdHex}.dispatcher", b.Revision + 1, claim); // stored as a put would
         }
 
-        var (v, o) = b.Check(Claim(t.Admin, "node-a", "dispatcher", SignerBounds.Cap + 1));
+        var (v, o) = b.Check(Claim(t.Admin, "n-over", "dispatcher", 1));
         Assert.Equal((PutOutcome.Refused, SignerBounds.CapReason), (o, v.Reason));
-        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin2, "node-a", "dispatcher", SignerBounds.Cap + 1))); // each signer has its own
+        for (ulong epoch = 2; epoch < 5; epoch++)
+        {
+            Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin, "node-a", "dispatcher", epoch))); // a change takes no new place
+        }
+
+        Assert.Equal(SignerBounds.Cap, b.State.StoredBy(t.Admin.KeyIdHex).Claims);
+        Assert.Equal(PutOutcome.Stored, Put(b, Claim(t.Admin2, "node-a", "dispatcher", 6))); // each signer has its own cap
 
         Put(b, t.KeyRevocation(t.Admin2));
-        Assert.Equal(PutOutcome.Refused, Put(b, Claim(t.Admin2, "node-a", "dispatcher", SignerBounds.Cap + 2)));
+        (v, o) = b.Check(Claim(t.Admin2, "node-a", "dispatcher", 7));
+        Assert.Equal((PutOutcome.Refused, "signer key is revoked by the root"), (o, v.Reason));
     }
 
     private static SignedRecord Claim(TestSigner signer, string host, string role, ulong epoch) =>

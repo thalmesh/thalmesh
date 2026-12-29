@@ -44,6 +44,8 @@ internal sealed class RosterIndex
 
     public void AddClaim(SignedRecord s) => Count(claimsBySigner, RosterState.Hex(s.Signature.KeyId));
 
+    public void RemoveClaim(SignedRecord s) => claimsBySigner[RosterState.Hex(s.Signature.KeyId)]--;
+
     /// <summary>The stored NodeRecords that carry an identity key.</summary>
     public IReadOnlyList<NodeRecord> Carriers(string keyIdHex) => nodesByKey.TryGetValue(keyIdHex, out var list) ? list : [];
 

@@ -11,7 +11,7 @@ namespace Thalmesh.Agent.Tests.Crypto;
 /// <summary>
 /// The bounds per signer on the roster copy (contracts 3.3): a key with a stored root revocation can make the copy
 /// keep nothing (refused, and what it signed before is purged); an admin key may make it keep at most 1024
-/// NodeRecords and 1024 RevocationRecords (signer_cap); the root has no cap.
+/// NodeRecords, 1024 RevocationRecords and 1024 SchedulerClaims (signer_cap); the root has no cap.
 /// </summary>
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 public sealed class SignerBoundTests : IDisposable

@@ -16,8 +16,11 @@ public static class SignerBounds
     /// <summary>The refusal reason for a put past the cap.</summary>
     public const string CapReason = "signer_cap";
 
-    /// <summary>A refusal reason for a record that would be newly stored, or null when it may be.</summary>
-    public static string? Check(SignedRecord s, RosterState state, string rootKeyId)
+    /// <summary>
+    /// A refusal reason for a record that would be newly stored, or null when it may be. One that replaces a stored
+    /// record of the same signer takes no new place, so the cap does not hold it back.
+    /// </summary>
+    public static string? Check(SignedRecord s, RosterState state, string rootKeyId, bool replaces = false)
     {
         var signer = RosterState.Hex(s.Signature.KeyId);
         if (signer == rootKeyId)
@@ -28,6 +31,11 @@ public static class SignerBounds
         if (state.RootRevoked(signer))
         {
             return "signer key is revoked by the root";
+        }
+
+        if (replaces)
+        {
+            return null;
         }
 
         var stored = s.Type switch

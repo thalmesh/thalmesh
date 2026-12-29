@@ -48,7 +48,7 @@ public sealed class RosterBook
 
         identities.Add(RecordOrder.Identity(record));
         Revision = Math.Max(Revision, revision);
-        if (state is null || (replaced is not null && replaced.Type != RecordType.EpochKey))
+        if (state is null || (replaced is not null && replaced.Type is not (RecordType.EpochKey or RecordType.SchedulerClaim)))
         {
             state = null; // built on first read
             return;
@@ -59,7 +59,7 @@ public sealed class RosterBook
         var next = state.Clone();
         if (replaced is not null)
         {
-            next.RemoveEpoch(replaced);
+            next.RemoveReplaced(replaced);
         }
 
         next.Add(key, record);
@@ -69,7 +69,8 @@ public sealed class RosterBook
     /// <summary>
     /// Checks a record on its own (and that its signer is known) and decides where it is stored, without storing it.
     /// Storage is monotone (contract 3.3): a record that passes is stored under its contract key if that is free, else
-    /// under conflict.&lt;hash&gt;; nothing is ever superseded, and validity is decided at evaluation.
+    /// under conflict.&lt;hash&gt;, and validity is decided at evaluation. Only a node's newer epoch key and a signer's
+    /// higher claim replace what they make meaningless.
     /// </summary>
     public (VerifyResult Verdict, PutOutcome Outcome) Check(SignedRecord record)
     {
@@ -85,13 +86,19 @@ public sealed class RosterBook
             return (v, PutOutcome.Identical); // the same record, whatever its signature bytes
         }
 
-        var bound = SignerBounds.Check(record, State, verifier.RootKeyId);
+        if (current is not null && record.Type == RecordType.SchedulerClaim && !ClaimRules.Replaces(record, current))
+        {
+            return (v, PutOutcome.Superseded);
+        }
+
+        var replaces = current is not null && record.Type == RecordType.SchedulerClaim;
+        var bound = SignerBounds.Check(record, State, verifier.RootKeyId, replaces);
         if (bound is not null)
         {
             return (VerifyResult.No(bound), PutOutcome.Refused);
         }
 
-        if (current is null)
+        if (current is null || replaces)
         {
             return (v, PutOutcome.Stored);
         }
