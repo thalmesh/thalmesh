@@ -196,6 +196,7 @@ jobs:
       - uses: ./.github/actions/messaging
         with:
           token: ${{ github.token }}
+      - uses: ./.github/actions/xcode
       - name: swift test
         run: swift test --filter ThalmeshIdentityTests
 
@@ -212,6 +213,7 @@ jobs:
       - uses: ./.github/actions/messaging
         with:
           token: ${{ github.token }}
+      - uses: ./.github/actions/xcode
       - name: nats-server
         run: client/swift/scripts/fetch-nats-server.sh
       - name: swift test

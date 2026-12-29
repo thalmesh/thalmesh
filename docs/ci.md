@@ -1,6 +1,6 @@
 # CI
 
-`.github/workflows/ci.yml` runs the test suites of every component on GitHub-hosted runners: `ubuntu-latest` for Go and C#, `macos-15-intel` for Swift. The arm64 macOS runners (`macos-latest`) often never picked up a job; the job was cancelled after 15 minutes as "not acquired by a hosted runner".
+`.github/workflows/ci.yml` runs the test suites of every component on GitHub-hosted runners: `ubuntu-latest` for Go and C#, `macos-15-intel` for Swift. The arm64 macOS runners (`macos-latest`) often never picked up a job; the job was cancelled after 15 minutes as "not acquired by a hosted runner". The Swift jobs switch to the newest release Xcode on the runner first (`.github/actions/xcode`): the image's default can be older than Swift 6.2, which swift-protobuf needs.
 
 - **When it runs:** on every pull request, on every push to `main`, and by hand (`gh workflow run ci.yml --repo thalmesh/thalmesh --ref <branch>`).
 - **What a run tests:** a pull request tests only the components its paths touch. A push to `main` and a manual run test everything.
