@@ -87,7 +87,7 @@ public sealed class HubMoveReplayTests
 
     private static async Task<Body> ReadLocalInAsync(NatsConnection host, TimeSpan wait, CancellationToken ct)
     {
-        var consumer = await new NatsJSContext(host).CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
+        var consumer = await LocalInConsumer.CreateAsync(new NatsJSContext(host), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
         var deadline = DateTime.UtcNow + wait;
         while (DateTime.UtcNow < deadline)
         {

@@ -135,7 +135,7 @@ public sealed class SleepWakeTests(ITestOutputHelper output)
     private static async Task<INatsJSConsumer> LocalInAsync(RenderedMesh mesh, CancellationToken ct)
     {
         var host = await mesh.ConnectAsync("node-b", mesh.Nodes["node-b"].Keys.Host, "_INBOX_host");
-        return await new NatsJSContext(host).CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
+        return await LocalInConsumer.CreateAsync(new NatsJSContext(host), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
     }
 
     private static async Task<List<string>> ReadAsync(INatsJSConsumer consumer, int count, TimeSpan wait, CancellationToken ct)
