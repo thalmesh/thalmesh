@@ -56,7 +56,7 @@ public sealed class ClientSeedEndToEndTests
     // The filters of a handler with more than one kind: such a consumer is created on the subject without a filter.
     private static async Task<byte[]> PullOneAsync(NatsJSContext js, string durable, string scope)
     {
-        var consumer = await js.CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig(durable)
+        var consumer = await LocalInConsumer.CreateAsync(js, new ConsumerConfig(durable)
         {
             AckPolicy = ConsumerConfigAckPolicy.Explicit,
             FilterSubjects = ["local.v1.in." + scope + ".tab.say", "local.v1.in." + scope + ".inbox.put"],

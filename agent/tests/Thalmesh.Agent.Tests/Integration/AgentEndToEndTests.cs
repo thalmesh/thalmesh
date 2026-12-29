@@ -135,7 +135,7 @@ public sealed class AgentEndToEndTests
     private static async Task<Body> ReadLocalInAsync(NatsConnection host, CancellationToken ct)
     {
         var js = new NatsJSContext(host);
-        var consumer = await js.CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
+        var consumer = await LocalInConsumer.CreateAsync(js, new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, ct);
         var deadline = DateTime.UtcNow + Wait;
         while (DateTime.UtcNow < deadline)
         {

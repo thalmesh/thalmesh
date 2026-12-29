@@ -74,7 +74,7 @@ public sealed class RenderedNodeTests
         Assert.Empty(await raw.SubscribeAsync("local.v1.evt.delivery.scope-a"));
 
         await using var host = await node.ConnectAsync(node.Host, "_INBOX_host");
-        var consumer = await new NatsJSContext(host).CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit });
+        var consumer = await LocalInConsumer.CreateAsync(new NatsJSContext(host), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit });
         Assert.Equal("host", consumer.Info.Name);
     }
 
@@ -91,7 +91,7 @@ public sealed class RenderedNodeTests
 
         await using var host = await node.ConnectAsync(node.Host, "_INBOX_host");
         var js = new NatsJSContext(host);
-        var consumer = await js.CreateOrUpdateConsumerAsync("LOCAL_IN", new ConsumerConfig("host-inbox")
+        var consumer = await LocalInConsumer.CreateAsync(js, new ConsumerConfig("host-inbox")
         {
             AckPolicy = ConsumerConfigAckPolicy.Explicit,
             FilterSubject = "local.v1.in.scope-a.assistant.>",
