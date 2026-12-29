@@ -27,5 +27,11 @@ else
   done
 fi
 
-printf 'identity-go=%s\nidentity-csharp=%s\nidentity-swift=%s\nclient-swift=%s\nagent=%s\nhub=%s\ntestbed-vet=%s\n' \
-  "$go" "$csharp" "$swift" "$client" "$agent" "$hub" "$testbed"
+# swift: the one macOS job, needed when either Swift suite is.
+macos=false
+if [ "$swift" = true ] || [ "$client" = true ]; then
+  macos=true
+fi
+
+printf 'identity-go=%s\nidentity-csharp=%s\nidentity-swift=%s\nclient-swift=%s\nswift=%s\nagent=%s\nhub=%s\ntestbed-vet=%s\n' \
+  "$go" "$csharp" "$swift" "$client" "$macos" "$agent" "$hub" "$testbed"

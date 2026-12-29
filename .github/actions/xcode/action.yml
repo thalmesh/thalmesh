@@ -1,0 +1,18 @@
+# Selects the newest release Xcode on a macOS runner. The image's default Xcode can be older than the Swift tools
+# version the dependencies need (swift-protobuf 1.40+ requires tools version 6.2).
+name: newest Xcode
+description: Switches to the newest release Xcode installed on the runner; betas and release candidates are skipped.
+runs:
+  using: composite
+  steps:
+    - name: newest release Xcode
+      shell: bash
+      run: |
+        xcode="$(ls -d /Applications/Xcode_*.app | grep -v -i -e beta -e candidate -e _rc | sort -V | tail -n 1 || true)"
+        if [ -z "$xcode" ]; then
+          echo "No release Xcode found on the runner" >&2
+          exit 1
+        fi
+        sudo xcode-select --switch "$xcode"
+        xcodebuild -version
+        swift --version
