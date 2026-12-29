@@ -86,6 +86,41 @@ func TestRevokeNodeRevokesAnOlderEnrolmentToo(t *testing.T) {
 	}
 }
 
+// a signed h's key again with another mailbox. The revocation names the
+// current record's mailbox and that record goes, so the older one needs a
+// revocation of its own.
+func TestRevokeNodeCoversAnotherMailboxOfTheSameKey(t *testing.T) {
+	h, root := claimScope(t)
+	d := rosterdir.Dir{Path: h.path("roster")}
+	old, err := d.Get(rosterdir.NodeKey("h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n thalmeshv1.NodeRecord
+	if err := proto.Unmarshal(old.GetRecord(), &n); err != nil {
+		t.Fatal(err)
+	}
+	n.Mailbox, n.EnrolledAtUnixMs = "m"+strings.Repeat("z", 19), 5
+	a, _ := idkey.LoadIdentityKey(h.path("a.key"))
+	again, err := roster.Sign(a, thalmeshv1.RecordType_RECORD_TYPE_NODE, &n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pullRecords(t, h, root, again)
+	if got, ok := loadDir(t, h, root).Node("h"); !ok || got.Record.GetMailbox() != n.GetMailbox() {
+		t.Fatal("the newer record does not count; the test proves nothing")
+	}
+	h.must("", "roster", "revoke", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
+		"--signer-key", h.path("root.key"), "--node", "h")
+	if _, ok := loadDir(t, h, root).Node("h"); ok {
+		t.Fatal("h is still valid in the directory")
+	}
+	pullRecords(t, h, root, again) // the hubs still have it
+	if _, ok := loadDir(t, h, root).Node("h"); ok {
+		t.Fatal("h is valid again after a pull")
+	}
+}
+
 // c enrolled h, and a signed the same key again. Dropping a's record leaves
 // c's, and the run says so.
 func TestADroppedNodeThatStaysIsNamed(t *testing.T) {

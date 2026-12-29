@@ -114,30 +114,17 @@ func revocation(f revokeFlags, signer idkey.Signer, rv *thalmeshv1.RevocationRec
 	return roster.Sign(signer, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, rv)
 }
 
-// revokeNode revokes every key under which the node is or would become valid:
-// behind the current record there may be an older enrolment by another admin
-// whose key nobody revoked.
+// revokeNode takes a node out for good: it revokes the key of its current
+// record and of every other enrolment that would count without that one, for
+// instance by another admin whose key nobody revoked.
 func revokeNode(e env, f revokeFlags, root roster.RootKey, r *roster.Roster, snap rosterdir.Snapshot, d rosterdir.Dir, signer idkey.Signer) error {
 	n, ok := r.Node(f.node)
 	if !ok {
 		return fmt.Errorf("no valid node %q", f.node)
 	}
-	now := e.now().UnixMilli()
-	var writes []write
-	var revoked []idkey.KeyID
-	for ok {
-		if slices.Contains(revoked, n.KeyID) {
-			return fmt.Errorf("node %s would stay valid on key %s after its revocation (see roster show)", f.node, n.KeyID)
-		}
-		sr, err := revocation(f, signer, &thalmeshv1.RevocationRecord{
-			KeyId: n.KeyID[:], NodeId: f.node, NatsUser: n.Record.GetNatsUser(), Mailbox: n.Record.GetMailbox(),
-		}, now)
-		if err != nil {
-			return err
-		}
-		revoked = append(revoked, n.KeyID)
-		writes = append(writes, write{rosterdir.RevokedKey(n.KeyID, signer.PublicKey().KeyID(), sr.GetRecord()), sr})
-		n, ok = evaluate(root, snap, writes, now).Node(f.node)
+	writes, keys, err := planNodeRevocations(f, root, n, snap, signer, e.now().UnixMilli())
+	if err != nil {
+		return err
 	}
 	for _, w := range writes {
 		if err := d.Put(w.key, w.rec); err != nil {
@@ -150,8 +137,43 @@ func revokeNode(e env, f revokeFlags, root roster.RootKey, r *roster.Roster, sna
 	if err := d.DeletePrefix(rosterdir.EpochPrefix(f.node)); err != nil {
 		return err
 	}
-	for _, k := range revoked {
+	for _, k := range keys {
 		fmt.Fprintf(e.stdout, "revoked node %s key %s\n", f.node, k)
 	}
 	return nil
+}
+
+// planNodeRevocations evaluates each step without the node's current record,
+// which the caller deletes: a revocation counts only when its mailbox and NATS
+// user match a stored record of the key (V4), so an older record of the same
+// key with other values needs a revocation of its own.
+func planNodeRevocations(f revokeFlags, root roster.RootKey, n roster.NodeView, snap rosterdir.Snapshot, signer idkey.Signer, now int64) ([]write, []idkey.KeyID, error) {
+	var rest rosterdir.Snapshot
+	for i, k := range snap.Keys {
+		if k != rosterdir.NodeKey(f.node) {
+			rest.Keys, rest.Records = append(rest.Keys, k), append(rest.Records, snap.Records[i])
+		}
+	}
+	var writes []write
+	var keys []idkey.KeyID
+	for ok := true; ok; n, ok = evaluate(root, rest, writes, now).Node(f.node) {
+		sr, err := revocation(f, signer, &thalmeshv1.RevocationRecord{
+			KeyId: n.KeyID[:], NodeId: f.node, NatsUser: n.Record.GetNatsUser(), Mailbox: n.Record.GetMailbox(),
+		}, now)
+		if err != nil {
+			return nil, nil, err
+		}
+		w := write{rosterdir.RevokedKey(n.KeyID, signer.PublicKey().KeyID(), sr.GetRecord()), sr}
+		if slices.ContainsFunc(writes, func(x write) bool { return x.key == w.key }) {
+			return nil, nil, fmt.Errorf("node %s would stay valid on key %s after its revocation (see roster show)", f.node, n.KeyID)
+		}
+		writes = append(writes, w)
+		if !slices.Contains(keys, n.KeyID) {
+			keys = append(keys, n.KeyID)
+		}
+	}
+	if _, ok := evaluate(root, snap, writes, now).Node(f.node); ok { // what hubs hold: they delete nothing
+		return nil, nil, fmt.Errorf("node %s would stay valid on the hubs after its revocation (see roster show)", f.node)
+	}
+	return writes, keys, nil
 }
