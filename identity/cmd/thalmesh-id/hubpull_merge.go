@@ -111,6 +111,12 @@ func (m *merger) store(key string, sr *thalmeshv1.SignedRecord) error {
 		}
 		return m.d.Put(key, sr) // the same record, but the stored copy is damaged
 	}
+	if !m.keys.verifies(cur) { // it does not count (now), so it must not keep out one that may
+		if err := m.d.Put("conflict."+recordHash(cur), cur); err != nil {
+			return err
+		}
+		return m.d.Put(key, sr)
+	}
 	otherSigner := sr.GetType() == thalmeshv1.RecordType_RECORD_TYPE_NODE &&
 		!bytes.Equal(cur.GetSignature().GetKeyId(), sr.GetSignature().GetKeyId())
 	isScope := sr.GetType() == thalmeshv1.RecordType_RECORD_TYPE_SCOPE

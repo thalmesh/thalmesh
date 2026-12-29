@@ -81,11 +81,11 @@ func decideClaims(p *planner, plan []write) ([]write, error) {
 	return out, nil
 }
 
-// targetClaims reports whether the admin being revoked signed a claim for the
-// host at the epoch that counts.
+// targetClaims reports whether the admin being revoked signed the claim that
+// counts for the host, or took part in its conflict.
 func (p *planner) targetClaims(c roster.HostClaim) bool {
 	top, ok := p.targetTop(c.HostNode)
-	return ok && top.Epoch >= c.Epoch
+	return ok && top.Epoch == c.Epoch && (c.Conflict || top.SchedulerRole == c.SchedulerRole)
 }
 
 // targetTop is the highest claim the admin being revoked signed for host.
@@ -108,8 +108,8 @@ func (p *planner) keepClaim(c roster.HostClaim) (write, error) {
 	if c.Conflict {
 		return write{}, errors.New("its claims conflict, so there is none to keep; drop it, or write a new claim first (roster claim)")
 	}
-	if c.Epoch >= lastEpoch {
-		return write{}, errors.New("it is at the last epochs, so it could hardly be changed again; drop it and claim the host anew (roster claim)")
+	if c.Epoch >= highEpoch {
+		return write{}, errors.New("its epoch is one that honest use never reaches, and an honest admin should not sign it; drop it and claim the host anew (roster claim)")
 	}
 	k, err := p.resign()
 	if err != nil {
@@ -142,7 +142,8 @@ func (p *planner) checkClaims(after *roster.Roster) error {
 		if (was != now || had != has) && !slices.Contains(p.droppedClaims, h) {
 			fmt.Fprintf(p.e.stdout, "note: %s now has %s (before: %s)\n", h, describeClaim(now, has), describeClaim(was, had))
 		}
-		if top, ok := p.targetTop(h); ok && !had && top.Epoch > now.Epoch { // a node that was not valid: nothing was asked
+		_, valid := p.r.Node(h)
+		if top, ok := p.targetTop(h); ok && !valid && top.Epoch > now.Epoch { // nothing was asked about it
 			fmt.Fprintf(p.e.stdout, "note: %s is valid again, but the revoked admin's claim for it (%s) lapses (claim it anew with roster claim)\n", h, describeClaim(top, true))
 		}
 	}

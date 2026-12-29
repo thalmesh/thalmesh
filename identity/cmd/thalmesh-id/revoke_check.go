@@ -52,6 +52,12 @@ func (p *planner) check(plan []write) error {
 	if err := p.checkLost(c.lost); err != nil {
 		return err
 	}
+	for _, h := range p.droppedNodes {
+		if n, ok := after.Node(h); ok {
+			fmt.Fprintf(p.e.stdout, "note: %s stays enrolled (key %s, roles %v): another admin enrolled it too; roster revoke --node takes it out\n",
+				h, n.KeyID, n.Record.GetRolesAllowed())
+		}
+	}
 	return p.checkClaims(after)
 }
 

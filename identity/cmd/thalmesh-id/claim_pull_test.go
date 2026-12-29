@@ -89,21 +89,39 @@ func TestARevokedAdminsNodeRecordHidesNoHost(t *testing.T) {
 	newer, _ := signNode(t, h, "a.key", "h", 9, "x")
 	pullRecords(t, h, root, newer)
 	wantClaim(t, h, root, "dispatcher", 1)
-	putRecord(t, h, rosterdir.NodeKey("h"), newer) // the other way round
+	// The other way round: the directory has a's record only.
+	d := rosterdir.Dir{Path: h.path("roster")}
+	if err := d.DeletePrefix("conflict."); err != nil {
+		t.Fatal(err)
+	}
+	putRecord(t, h, rosterdir.NodeKey("h"), newer)
 	pullRecords(t, h, root, good)
 	wantClaim(t, h, root, "dispatcher", 1)
+}
+
+// What a pull before these checks stored must not keep a good record out.
+func TestAStoredRecordThatDoesNotCountBlocksNothing(t *testing.T) {
+	h, root := claimScope(t)
+	bad := signClaim(t, h, "a.key", "h", "dispatcher", 9)
+	bad.rec.Signature.Algorithm = 0
+	putRecord(t, h, bad.key, bad.rec)
+	pullRecords(t, h, root, signClaim(t, h, "a.key", "h", "dispatcher", 2).rec)
+	wantClaim(t, h, root, "dispatcher", 2)
 }
 
 // Claims go by node id, so a new device under an old id takes the claim over.
 func TestApproveNamesAnInheritedClaim(t *testing.T) {
 	h, root := claimScope(t)
-	putClaim(t, h, "a.key", "dispatcher", 1)
-	out := &strings.Builder{}
-	rk, _ := rootKey("scope-a", root)
-	if err := noteInherited(env{stdout: out, now: h.harnessNow}, rk, rosterdir.Dir{Path: h.path("roster")}, "h"); err != nil {
+	if _, err := h.pair(root, "hub-a", "y", "--role", "hub"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "h has scheduler dispatcher, epoch 1 from an earlier claim") {
-		t.Fatalf("not named: %q", out)
+	putClaim(t, h, "a.key", "dispatcher", 1)
+	h.must("", "roster", "revoke", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
+		"--signer-key", h.path("admin.key"), "--node", "h")
+	if _, err := h.pair(root, "h", "y"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.approved, "h has scheduler dispatcher, epoch 1 from an earlier claim") {
+		t.Fatalf("not named:\n%s", h.approved)
 	}
 }

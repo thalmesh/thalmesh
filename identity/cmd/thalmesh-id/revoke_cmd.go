@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
 
@@ -79,7 +80,7 @@ func rosterRevoke(e env, args []string) error {
 		return err
 	}
 	d := rosterdir.Dir{Path: f.dir}
-	r, _, _, err := d.Load(root, e.now().UnixMilli())
+	r, _, snap, err := d.Load(root, e.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -87,7 +88,7 @@ func rosterRevoke(e env, args []string) error {
 		return errors.New("--signer-key is neither a valid admin nor the scope root")
 	}
 	if f.node != "" {
-		return revokeNode(e, f, r, d, signer)
+		return revokeNode(e, f, root, r, snap, d, signer)
 	}
 	if err := pullBeforePlanning(e, "revoking an admin", f.pullFlags, root, d); err != nil {
 		return err
@@ -113,19 +114,35 @@ func revocation(f revokeFlags, signer idkey.Signer, rv *thalmeshv1.RevocationRec
 	return roster.Sign(signer, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, rv)
 }
 
-func revokeNode(e env, f revokeFlags, r *roster.Roster, d rosterdir.Dir, signer idkey.Signer) error {
+// revokeNode revokes every key under which the node is or would become valid:
+// behind the current record there may be an older enrolment by another admin
+// whose key nobody revoked.
+func revokeNode(e env, f revokeFlags, root roster.RootKey, r *roster.Roster, snap rosterdir.Snapshot, d rosterdir.Dir, signer idkey.Signer) error {
 	n, ok := r.Node(f.node)
 	if !ok {
 		return fmt.Errorf("no valid node %q", f.node)
 	}
-	sr, err := revocation(f, signer, &thalmeshv1.RevocationRecord{
-		KeyId: n.KeyID[:], NodeId: f.node, NatsUser: n.Record.GetNatsUser(), Mailbox: n.Record.GetMailbox(),
-	}, e.now().UnixMilli())
-	if err != nil {
-		return err
+	now := e.now().UnixMilli()
+	var writes []write
+	var revoked []idkey.KeyID
+	for ok {
+		if slices.Contains(revoked, n.KeyID) {
+			return fmt.Errorf("node %s would stay valid on key %s after its revocation (see roster show)", f.node, n.KeyID)
+		}
+		sr, err := revocation(f, signer, &thalmeshv1.RevocationRecord{
+			KeyId: n.KeyID[:], NodeId: f.node, NatsUser: n.Record.GetNatsUser(), Mailbox: n.Record.GetMailbox(),
+		}, now)
+		if err != nil {
+			return err
+		}
+		revoked = append(revoked, n.KeyID)
+		writes = append(writes, write{rosterdir.RevokedKey(n.KeyID, signer.PublicKey().KeyID(), sr.GetRecord()), sr})
+		n, ok = evaluate(root, snap, writes, now).Node(f.node)
 	}
-	if err := d.Put(rosterdir.RevokedKey(n.KeyID, signer.PublicKey().KeyID(), sr.GetRecord()), sr); err != nil {
-		return err
+	for _, w := range writes {
+		if err := d.Put(w.key, w.rec); err != nil {
+			return err
+		}
 	}
 	if err := d.Delete(rosterdir.NodeKey(f.node)); err != nil {
 		return err
@@ -133,6 +150,8 @@ func revokeNode(e env, f revokeFlags, r *roster.Roster, d rosterdir.Dir, signer 
 	if err := d.DeletePrefix(rosterdir.EpochPrefix(f.node)); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stdout, "revoked node %s key %s\n", f.node, n.KeyID)
+	for _, k := range revoked {
+		fmt.Fprintf(e.stdout, "revoked node %s key %s\n", f.node, k)
+	}
 	return nil
 }

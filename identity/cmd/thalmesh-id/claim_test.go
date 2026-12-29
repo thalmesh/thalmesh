@@ -99,7 +99,7 @@ func TestAClaimEndsAConflict(t *testing.T) {
 
 func TestClaimRefusals(t *testing.T) {
 	h, root := claimScope(t)
-	putClaim(t, h, "b.key", "other", math.MaxUint64-1)
+	putClaim(t, h, "b.key", "other", math.MaxUint64)
 	h.must("", "keygen", "--out", h.path("stranger.key"))
 	for _, c := range []struct {
 		admin, want string
@@ -109,7 +109,7 @@ func TestClaimRefusals(t *testing.T) {
 		{"a.key", "exactly one of --scheduler and --no-scheduler", []string{"--scheduler", "x", "--no-scheduler"}},
 		{"a.key", "bad --scheduler", []string{"--scheduler", "Not A Role"}},
 		{"a.key", "not a valid node", []string{"--scheduler", "x", "--host", "nobody"}},
-		{"a.key", "could never be changed again", []string{"--scheduler", "x"}},
+		{"a.key", "cannot be exceeded", []string{"--scheduler", "x"}},
 		{"stranger.key", "not a valid admin", []string{"--scheduler", "x"}},
 		{"root.key", "not a valid admin", []string{"--scheduler", "x"}},
 	} {
@@ -121,6 +121,20 @@ func TestClaimRefusals(t *testing.T) {
 		"--admin-key", h.path("a.key"), "--host", "h", "--scheduler", "x"); err == nil || !strings.Contains(err.Error(), "--offline-i-know") {
 		t.Errorf("a claim without the hubs' rosters is not refused: %v", err)
 	}
+}
+
+// A rogue admin claims at a very high epoch. The tool does not follow it by
+// itself, so no honest admin ends up holding the last epochs.
+func TestAClaimAtAHighEpochIsNotFollowed(t *testing.T) {
+	h, root := claimScope(t)
+	putClaim(t, h, "b.key", "rogue", highEpoch-1)
+	mustClaim(t, h, root, "a.key", "--no-scheduler")
+	wantClaim(t, h, root, "", highEpoch)
+	if _, err := claimAs(h, root, "a.key", "--scheduler", "x"); err == nil || !strings.Contains(err.Error(), "honest use never reaches") {
+		t.Fatalf("followed a high epoch: %v", err)
+	}
+	mustClaim(t, h, root, "a.key", "--scheduler", "x", "--high-epoch-i-know")
+	wantClaim(t, h, root, "x", highEpoch+1)
 }
 
 // Only the hub knows the higher claim: the pull brings it in, so the new one
@@ -138,7 +152,7 @@ func TestClaimPullsTheHubsFirst(t *testing.T) {
 	}
 	putClaim(t, h, "b.key", "other", 3) // the directory's older copy, under the same key
 	h.hubs = fakeHubs{"hub-a": h.path("a")}
-	mustClaim(t, h, root, "a.key", "--scheduler", "dispatcher")
+	mustClaim(t, h, root, "a.key", "--scheduler", "dispatcher", "--high-epoch-i-know")
 	wantClaim(t, h, root, "dispatcher", math.MaxInt64+6)
 	snap, _ := rosterdir.Dir{Path: h.path("roster")}.Snapshot()
 	for _, k := range snap.Keys {

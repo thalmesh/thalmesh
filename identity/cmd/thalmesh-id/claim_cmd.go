@@ -12,13 +12,15 @@ import (
 	"github.com/thalmesh/thalmesh/identity/rosterdir"
 )
 
-// lastEpoch is the highest epoch the tool raises or keeps no more: the claim
-// after it could not be exceeded, and would bind the host to whoever signed it.
-const lastEpoch = math.MaxUint64 - 1
+// highEpoch is an epoch that honest use never reaches: only an admin that
+// wants to use up the epochs claims there. The tool does not follow it by
+// itself, else it would sign the last epochs with an honest key, and nobody
+// could change that claim without revoking the honest admin.
+const highEpoch = 1 << 32
 
 type claimFlags struct {
 	dir, scope, rootPub, adminKey, host, role string
-	none                                      bool
+	none, high                                bool
 	pullFlags
 }
 
@@ -31,6 +33,7 @@ func parseClaim(args []string) (claimFlags, error) {
 	}
 	fs.StringVar(&f.role, "scheduler", "", "the role whose holder the host takes task orders from")
 	fs.BoolVar(&f.none, "no-scheduler", false, "the host takes task orders from nobody")
+	fs.BoolVar(&f.high, "high-epoch-i-know", false, "claim also when the host's epoch is higher than honest use reaches")
 	f.pullFlags.register(fs)
 	if err := fs.Parse(args); err != nil {
 		return f, err
@@ -86,8 +89,11 @@ func rosterClaim(e env, args []string) error {
 		fmt.Fprintf(e.stdout, "nothing to write: %s has %s\n", f.host, describeClaim(cur, claimed))
 		return nil
 	}
-	if cur.Epoch >= lastEpoch {
-		return fmt.Errorf("the claim of %s is at epoch %d, and one above it could never be changed again: revoke the admin that signed it", f.host, cur.Epoch)
+	if cur.Epoch == math.MaxUint64 {
+		return fmt.Errorf("the claim of %s is at the last epoch and cannot be exceeded: revoke the admin that signed it", f.host)
+	}
+	if cur.Epoch >= highEpoch && !f.high {
+		return fmt.Errorf("the claim of %s is at epoch %d, which honest use never reaches: revoke the admin that signed it first, and the epoch falls back; --high-epoch-i-know claims above it all the same", f.host, cur.Epoch)
 	}
 	want := roster.HostClaim{HostNode: f.host, SchedulerRole: f.role, Epoch: cur.Epoch + 1}
 	w, err := claimWrite(admin, f.scope, want, now)

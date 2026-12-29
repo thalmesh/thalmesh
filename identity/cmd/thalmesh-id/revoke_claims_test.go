@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"strings"
 	"testing"
 
@@ -89,8 +88,8 @@ func TestClaimsThatCannotBeKept(t *testing.T) {
 	if _, err := revokeAs(h, root, "root.key", a, keep("h=CONFLICT@2")...); err == nil || !strings.Contains(err.Error(), "none to keep") {
 		t.Fatalf("kept a conflict: %v", err)
 	}
-	putClaim(t, h, "a.key", "new", math.MaxUint64-1)
-	if _, err := revokeAs(h, root, "root.key", a, keep("h=new@18446744073709551614")...); err == nil || !strings.Contains(err.Error(), "last epochs") {
+	putClaim(t, h, "a.key", "new", highEpoch)
+	if _, err := revokeAs(h, root, "root.key", a, keep("h=new@4294967296")...); err == nil || !strings.Contains(err.Error(), "honest use never reaches") {
 		t.Fatalf("kept a claim nobody can exceed: %v", err)
 	}
 	if _, err := revokeAs(h, root, "root.key", a, "--drop-all-claims"); err != nil {
@@ -237,6 +236,22 @@ func TestARevivedHostsLostClaimIsNamed(t *testing.T) {
 	putRevocation(t, h, "a.key", k.PublicKey().KeyID(), "h")
 	out, err := revokeAs(h, root, "root.key", idOf(t, h, "a.key").String(), "--drop-all-revocations", "--allow-revive", "h")
 	if err != nil || !strings.Contains(out, "the revoked admin's claim for it (scheduler new, epoch 2) lapses") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// Running a revocation again says nothing false: h was valid all along, and
+// the revoked admin did not sign the claim h follows.
+func TestARerunSaysNothingFalse(t *testing.T) {
+	h, root := claimScope(t)
+	putClaim(t, h, "a.key", "new", 2)
+	a := idOf(t, h, "a.key").String()
+	if _, err := revokeAs(h, root, "root.key", a, "--drop-all-claims"); err != nil {
+		t.Fatal(err)
+	}
+	putClaim(t, h, "b.key", "mine", 1)
+	out, err := revokeAs(h, root, "root.key", a)
+	if err != nil || strings.Contains(out, "note:") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }

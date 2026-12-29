@@ -29,7 +29,7 @@ const usage = `usage: thalmesh-id <command> [flags]
                 [--keep-claim HOST=ROLE@EPOCH]... [--drop-claim HOST=ROLE@EPOCH]... [--drop-all-claims]
                 [--allow-revive ID]... [--nats-seed FILE] [--ca FILE] [--offline-i-know]
   roster claim --dir D --scope S --root-pub HEX --admin-key A --host ID (--scheduler ROLE | --no-scheduler)
-                [--nats-seed FILE] [--ca FILE] [--offline-i-know]
+                [--nats-seed FILE] [--ca FILE] [--offline-i-know] [--high-epoch-i-know]
                                                                      says whose task orders a host takes
   roster show --dir D --scope S --root-pub HEX
   pair join --state D --scope S --node ID [--kind node|app]          step 1: prints the commitment
