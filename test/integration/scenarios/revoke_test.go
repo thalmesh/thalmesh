@@ -13,6 +13,9 @@ import (
 // without B's user, reloads, closes B's live leaf link, deletes B's consumer and purges its mail; the second hub does
 // the same once the hub-to-hub roster copy brings it the record. B's node server finds no hub any more, A's agent drops
 // the queued envelope and refuses new sends to B, and B's restarted agent delivers nothing to B's local client.
+// notInRoster is the agent's reject reason for a mailbox that is not in the verified roster (Recipient.NotInRoster).
+const notInRoster = "destination not in the verified roster"
+
 func TestRevokedNodeIsCutOffAndItsMailIsNotDelivered(t *testing.T) {
 	b := testbed.Start(t)
 	a, nb := b.Nodes[testbed.NodeA], b.Nodes[testbed.NodeB]
@@ -46,8 +49,10 @@ func TestRevokedNodeIsCutOffAndItsMailIsNotDelivered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.State != "SEND_STATE_REJECTED" {
-		t.Fatalf("a send to a revoked node must be REJECTED, got %+v", again)
+	// A send to a destination outside the verified roster fails at once with a clear reason; it is never accepted and
+	// then silently not delivered (contracts 2.2).
+	if again.State != "SEND_STATE_REJECTED" || again.Reason != notInRoster || again.EnvelopeID != "" {
+		t.Fatalf("a send to a revoked node must be REJECTED with %q and no envelope, got %+v", notInRoster, again)
 	}
 
 	if err := b.StartAgent(nb); err != nil {
