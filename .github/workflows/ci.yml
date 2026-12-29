@@ -26,6 +26,7 @@ jobs:
       identity-csharp: ${{ steps.changed.outputs.identity-csharp }}
       identity-swift: ${{ steps.changed.outputs.identity-swift }}
       client-swift: ${{ steps.changed.outputs.client-swift }}
+      swift: ${{ steps.changed.outputs.swift }}
       agent: ${{ steps.changed.outputs.agent }}
       hub: ${{ steps.changed.outputs.hub }}
       testbed-vet: ${{ steps.changed.outputs.testbed-vet }}
@@ -183,12 +184,13 @@ jobs:
         working-directory: test/integration
         run: go vet ./...
 
-  # macOS for CryptoKit.
-  identity-swift:
+  # macOS for CryptoKit. One macOS job for both Swift suites: hosted macOS runners are scarce, and two macOS jobs per run often left one
+  # unacquired. Each suite runs only when the change needs it. The root package targets macOS 14 / iOS 17.
+  swift:
     needs: changes
-    if: needs.changes.outputs.identity-swift == 'true'
+    if: needs.changes.outputs.swift == 'true'
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,32 +199,20 @@ jobs:
         with:
           token: ${{ github.token }}
       - uses: ./.github/actions/xcode
-      - name: swift test
+      - name: identity tests
+        if: needs.changes.outputs.identity-swift == 'true'
         run: swift test --filter ThalmeshIdentityTests
-
-  # macOS: the root package targets macOS 14 / iOS 17, like the identity library.
-  client-swift:
-    needs: changes
-    if: needs.changes.outputs.client-swift == 'true'
-    runs-on: macos-15-intel
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/messaging
-        with:
-          token: ${{ github.token }}
-      - uses: ./.github/actions/xcode
       - name: nats-server
+        if: needs.changes.outputs.client-swift == 'true'
         run: client/swift/scripts/fetch-nats-server.sh
-      - name: swift test
+      - name: client tests
+        if: needs.changes.outputs.client-swift == 'true'
         env:
           THALMESH_REQUIRE_NATS: "1"
         run: swift test --filter ThalmeshClientTests
 
   gate:
-    needs: [changes, identity-go, identity-csharp, identity-swift, client-swift, agent, hub, testbed-vet]
+    needs: [changes, identity-go, identity-csharp, swift, agent, hub, testbed-vet]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
