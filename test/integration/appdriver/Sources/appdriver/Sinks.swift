@@ -12,7 +12,7 @@ actor OutputSink: DeliverySink, AckSink {
         self.path = path
     }
 
-    func deliver(_ delivery: Delivery) {
+    func deliver(_ delivery: Delivery) async {
         delivered += 1
         var text = ""
         if delivery.body.kind == TMKinds.assistantNote,
@@ -22,7 +22,7 @@ actor OutputSink: DeliverySink, AckSink {
         }
         let line: [String: String] = [
             "node": delivery.body.node,
-            "envelope_id": Hex.encode(delivery.body.envelopeID),
+            "envelope_id": delivery.body.envelopeID.map { String(format: "%02x", $0) }.joined(),
             "kind": delivery.body.kind,
             "text": text,
         ]
@@ -33,7 +33,7 @@ actor OutputSink: DeliverySink, AckSink {
     }
 
     /// The app sends nothing in this driver, so acks from others are only noted.
-    func acked(envelopeIDs: [Data], by node: String, scope: String) {
+    func acked(_ envelopeIDs: [Data], by node: String, scope: String) {
         log("ack from \(node) for \(envelopeIDs.count) envelope(s)")
     }
 

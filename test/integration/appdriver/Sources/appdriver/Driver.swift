@@ -4,9 +4,8 @@ import ThalmeshClient
 /// Pulls the mailbox, runs every message through the Receiver, sends the
 /// end-to-end acks and acks the hub message.
 final class Driver {
+    private let config: DriverConfig
     private let transport: NatsMailboxTransport
-    private let receiver: Receiver
-    private let batcher: AckBatcher
     private let sink: OutputSink
     private let count: Int
     private let timeout: TimeInterval
@@ -16,16 +15,7 @@ final class Driver {
         let scopeConfig = try config.scopeConfig()
         try scopeConfig.validate()
         transport = try NatsMailboxTransport(config: scopeConfig)
-        let roster = try config.staticRoster()
-        let codec = InterimSealCodec()
-        let context = Receiver.Context(
-            scope: config.scope, mailbox: config.mailbox, codec: codec,
-            keys: try config.epochKeys(), roster: roster)
-        receiver = Receiver(context: context, inbox: MemoryInbox(), sink: sink, ackSink: sink)
-        let sealer = EnvelopeSealer(
-            scope: config.scope, nodeID: config.node, signer: try config.signingIdentity(),
-            codec: codec, roster: roster)
-        batcher = AckBatcher(sealer: sealer, transport: transport)
+        self.config = config
         self.sink = sink
         self.count = count
         self.timeout = timeout
@@ -33,15 +23,44 @@ final class Driver {
 
     /// Returns the process exit code.
     func run() async -> Int32 {
-        let start = Date()
-        var quietSince: Date?
         do {
             try await transport.connect()
-            log("connected to \(await transport.connectedHub()?.absoluteString ?? "?")")
+            log("connected to \(await transport.connectedHub?.absoluteString ?? "?")")
         } catch {
             log("cannot connect: \(error)")
             return 1
         }
+        let session: Session
+        do {
+            session = try await openSession()
+        } catch {
+            log("cannot start: \(error)")
+            await transport.close()
+            return 1
+        }
+        return await loop(session)
+    }
+
+    private struct Session {
+        let receiver: Receiver
+        let batcher: AckBatcher
+    }
+
+    /// Pulls the roster from the hub, verified against the pinned root, and builds what runs on it.
+    private func openSession() async throws -> Session {
+        let pull = try await HubRoster(transport: transport, root: try config.rootKey()).pull()
+        log("roster: \(pull.roster.allNodes().count) node(s), \(pull.rejected.count) record(s) rejected")
+        let receiver = Receiver(
+            mailbox: config.mailbox, roster: pull.roster, keys: try config.epochKeys(),
+            store: InMemoryInboxStore(), sink: sink, ackSink: sink)
+        let sealer = EnvelopeSealer(node: config.node, signer: try config.signer())
+        return Session(
+            receiver: receiver, batcher: AckBatcher(sealer: sealer, roster: pull.roster, transport: transport))
+    }
+
+    private func loop(_ session: Session) async -> Int32 {
+        let start = Date()
+        var quietSince: Date?
         var lastHomeCheck = Date()
         while true {
             let delivered = await sink.delivered
@@ -52,21 +71,21 @@ final class Driver {
                 }
             } else if Date().timeIntervalSince(start) >= timeout {
                 log("timeout: \(delivered) of \(count) bodies delivered")
-                await finish()
+                await finish(session.batcher)
                 return 1
             }
-            await pullOnce()
+            await pullOnce(session)
             if Date().timeIntervalSince(lastHomeCheck) >= 5 {
                 lastHomeCheck = Date()
-                _ = try? await transport.returnHome()
+                _ = await transport.returnHome()
             }
         }
-        await finish()
-        log("done: \(await sink.delivered) bodies, counts \(await receiver.counts)")
+        await finish(session.batcher)
+        log("done: \(await sink.delivered) bodies, counts \(await session.receiver.counts)")
         return 0
     }
 
-    private func pullOnce() async {
+    private func pullOnce(_ session: Session) async {
         let mail: [InboundMail]
         do {
             mail = try await transport.fetch()
@@ -78,24 +97,24 @@ final class Driver {
         }
         for item in mail {
             let now = Self.nowMs()
-            let outcome = await receiver.receive(payload: item.payload, subject: item.subject, now: now)
+            let outcome = await session.receiver.receive(payload: item.payload, subject: item.subject, now: now)
             log("seq \(item.streamSequence) delivered=\(item.delivered): \(outcome.result)")
             if let target = outcome.ackTo {
-                await batcher.add(target, now: now)
+                await session.batcher.add(target, now: now)
             }
             // The receiver filed or dropped it; the hub may stop redelivering.
             try? await item.ack()
         }
-        await receiver.tick(now: Self.nowMs())
+        await session.receiver.tick(now: Self.nowMs())
         // Send the end-to-end acks now (the batcher would wait up to 2 s), then flush hub acks.
-        await batcher.flushAll(now: Self.nowMs())
+        await session.batcher.flushAll(now: Self.nowMs())
         try? await transport.flush()
     }
 
-    private func finish() async {
+    private func finish(_ batcher: AckBatcher) async {
         await batcher.flushAll(now: Self.nowMs())
         try? await transport.flush()
-        let failed = await batcher.failed
+        let failed = await batcher.counts["failed", default: 0]
         if failed > 0 {
             log("warning: \(failed) end-to-end ack(s) failed to publish")
         }

@@ -3,11 +3,11 @@
 # Everything listens on 127.0.0.1 only; every process it starts is stopped and its run folder removed at the end.
 #
 #   HOST_CLIENT_REPO=<path to a git clone of the Go host client> HOST_CLIENT_BUS_REF=<commit> \
-#   HOST_CLIENT_BUS_PKG=<package path of its thalmesh bus> HOST_CLIENT_APP_REF=<commit> \
-#   HOST_CLIENT_APP_PATH=<folder of the Swift app client in that repo> scripts/integration.sh [go test flags, e.g. -run Revoked]
+#   HOST_CLIENT_BUS_PKG=<package path of its thalmesh bus> scripts/integration.sh [go test flags, e.g. -run Revoked]
 #
-# Optional: IT_SKIP_APP=1 (do not build the app driver, and HOST_CLIENT_APP_* are not needed; the app scenario then
-# fails, saying so), GO (a go 1.26 command). test/integration/README.md says what each variable names.
+# The app driver is built against this repository's own Swift client (client/swift), so it needs no host client.
+# Optional: IT_SKIP_APP=1 (do not build the app driver; the app scenario then fails, saying so), GO (a go 1.26
+# command). test/integration/README.md says what each variable names.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,11 +27,6 @@ fi
 need HOST_CLIENT_BUS_REF
 need HOST_CLIENT_BUS_PKG
 bus_ref="$HOST_CLIENT_BUS_REF"
-if [ "${IT_SKIP_APP:-}" != "1" ]; then
-  need HOST_CLIENT_APP_REF
-  need HOST_CLIENT_APP_PATH
-fi
-app_ref="${HOST_CLIENT_APP_REF:-}"
 if [ -z "${GO:-}" ]; then
   if command -v mise >/dev/null 2>&1; then GO="mise x go@1.26.12 -- go"; else GO="go"; fi
 fi
@@ -57,31 +52,16 @@ build agent Thalmesh.Agent
 mkdir -p "$tools/bin"
 (cd "$root/identity" && $GO build -o "$tools/bin/thalmesh-id" ./cmd/thalmesh-id)
 
-# export <ref> <name> [path] [patch]: a tree of the host client at ref (only its folder path, when one is given) under
-# .tools/<name>-<ref>, with .tools/<name> linked to that folder; the patch applies there too. A patch is applied once,
-# inside the export step, and .exported-v2 is written in that folder only after it applied (or was found to be in the
-# ref already), so a failed patch leaves no half-patched tree to be reused, and another path at the same ref is
-# exported on its own: the next run exports again.
+# export <ref> <name>: a tree of the host client at ref under .tools/<name>-<ref>, with .tools/<name> linked to that
+# folder. .exported-v2 is written in the folder only after the export finished, so an interrupted one is made again.
 export_host_client() {
-  local ref="$1" name="$2" dir="$tools/$2-${1:0:12}" out path="${3:-}"
-  path="${path#./}"
-  path="${path%/}"
-  local top="$dir${path:+/$path}"
-  if [ ! -f "$top/.exported-v2" ]; then
+  local ref="$1" name="$2" dir="$tools/$2-${1:0:12}"
+  if [ ! -f "$dir/.exported-v2" ]; then
     mkdir -p "$dir"
-    git -C "$HOST_CLIENT_REPO" archive "$ref" ${path:+"$path"} | tar -x -C "$dir"
-    if [ -n "${4:-}" ] && ! patch -p1 --dry-run -d "$top" < "$4" >/dev/null 2>&1 && patch -R -p1 --dry-run -d "$top" < "$4" >/dev/null 2>&1; then
-      echo "integration: $(basename "$4") is already in the host client at $ref; not applying it" >&2
-    elif [ -n "${4:-}" ]; then
-      if ! out="$(patch -p1 --dry-run -d "$top" < "$4" 2>&1)" || ! out="$(patch -p1 -d "$top" < "$4" 2>&1)"; then
-        echo "$out" >&2
-        echo "integration: $(basename "$4") does not apply to the host client at $ref (upstream changed the file it patches?)" >&2
-        exit 1
-      fi
-    fi
-    touch "$top/.exported-v2"
+    git -C "$HOST_CLIENT_REPO" archive "$ref" | tar -x -C "$dir"
+    touch "$dir/.exported-v2"
   fi
-  ln -sfn "$top" "$tools/$name"
+  ln -sfn "$dir" "$tools/$name"
 }
 
 step "build: the host client bus driver (host client at $bus_ref, unchanged; the driver is built in an export)"
@@ -94,9 +74,7 @@ sed -e "s|hostclient.invalid/HOST_CLIENT_BUS_PKG|$module/$HOST_CLIENT_BUS_PKG|" 
 
 app_driver=""
 if [ "${IT_SKIP_APP:-}" != "1" ]; then
-  step "build: the app driver against the app client (host client at $app_ref)"
-  # StaticRoster has no public init on the app client yet; until that lands there, the export gets the one-line patch.
-  export_host_client "$app_ref" thalmesh-client "$HOST_CLIENT_APP_PATH" "$it/appdriver/patches/staticroster-public-init.patch"
+  step "build: the app driver against this repository's Swift client (client/swift)"
   swift build -c debug --package-path "$it/appdriver" >/dev/null
   app_driver="$it/appdriver/.build/debug/appdriver"
 fi

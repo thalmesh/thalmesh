@@ -1,25 +1,9 @@
-import CryptoKit
 import Foundation
 import ThalmeshClient
+import ThalmeshIdentity
 
 /// The app.json the test harness writes. Every value comes from there.
 struct DriverConfig: Decodable {
-    struct RosterEntry: Decodable {
-        let nodeID: String
-        let mailbox: String
-        let identityPublicKey: String
-        let epochKeyID: String?
-        let epochPublicKey: String
-
-        enum CodingKeys: String, CodingKey {
-            case nodeID = "node_id"
-            case mailbox
-            case identityPublicKey = "identity_public_key"
-            case epochKeyID = "epoch_key_id"
-            case epochPublicKey = "epoch_public_key"
-        }
-    }
-
     let scope: String
     let node: String
     let mailbox: String
@@ -28,14 +12,15 @@ struct DriverConfig: Decodable {
     let hubs: [String]
     let identityPrivateKey: String
     let epochPrivateKey: String
-    let roster: [RosterEntry]
+    let rootPublicKey: String
 
     enum CodingKeys: String, CodingKey {
-        case scope, node, mailbox, hubs, roster
+        case scope, node, mailbox, hubs
         case nkeySeed = "nkey_seed"
         case caFile = "ca_file"
         case identityPrivateKey = "identity_private_key"
         case epochPrivateKey = "epoch_private_key"
+        case rootPublicKey = "root_public_key"
     }
 
     static func load(path: String) throws -> DriverConfig {
@@ -52,31 +37,22 @@ struct DriverConfig: Decodable {
         // The hub created the durable consumer mb-<mailbox>; createConsumerIfMissing stays false.
         // Short pull expiry so the driver notices the quiet period and its deadline promptly.
         return ScopeConfig(
-            scope: scope, mailbox: mailbox, hubs: HubList(urls), credential: .nkeySeed(nkeySeed),
+            scope: scope, mailbox: mailbox, hubs: HubList(urls: urls), credential: .nkeySeed(nkeySeed),
             rootCertificate: URL(fileURLWithPath: caFile), fetchExpires: 1)
     }
 
-    func signingIdentity() throws -> SoftwareSigningIdentity {
-        SoftwareSigningIdentity(
-            privateKey: try P256.Signing.PrivateKey(rawRepresentation: try DriverConfig.hex(identityPrivateKey)))
+    func signer() throws -> SoftwareSigner {
+        try SoftwareSigner(scalar: DriverConfig.hex(identityPrivateKey))
     }
 
-    func epochKeys() throws -> InMemoryEpochKeyStore {
-        let store = InMemoryEpochKeyStore()
-        store.add(try P256.KeyAgreement.PrivateKey(rawRepresentation: try DriverConfig.hex(epochPrivateKey)))
-        return store
+    func epochKeys() throws -> OneEpochKey {
+        // The key's creation time only orders keys; the driver holds one.
+        OneEpochKey(key: try EpochKey(scalar: DriverConfig.hex(epochPrivateKey), createdAtUnixMs: 0))
     }
 
-    func staticRoster() throws -> StaticRoster {
-        var nodes: [RosterNode] = []
-        var epochs: [String: P256.KeyAgreement.PublicKey] = [:]
-        for entry in roster {
-            let identity = try P256.Signing.PublicKey(x963Representation: try DriverConfig.hex(entry.identityPublicKey))
-            nodes.append(RosterNode(nodeID: entry.nodeID, mailbox: entry.mailbox, identityKey: identity))
-            epochs[entry.nodeID] = try P256.KeyAgreement.PublicKey(
-                x963Representation: try DriverConfig.hex(entry.epochPublicKey))
-        }
-        return StaticRoster(scope: scope, nodes: nodes, epochKeys: epochs)
+    /// The scope's pinned root key: the roster is pulled from the hub and verified against it.
+    func rootKey() throws -> RootKey {
+        RootKey(scope: scope, publicKey: try IdentityPublicKey(sec1: DriverConfig.hex(rootPublicKey)))
     }
 
     static func hex(_ text: String) throws -> Data {
