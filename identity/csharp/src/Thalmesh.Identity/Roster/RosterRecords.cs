@@ -1,5 +1,6 @@
 using Google.Protobuf;
 using Thalmesh.Identity.Keys;
+using Thalmesh.Identity.Wire;
 using Thalmesh.Messaging.V1;
 
 namespace Thalmesh.Identity.Roster;
@@ -40,6 +41,19 @@ public static class RosterRecords
                 Value = ByteString.CopyFrom(signature),
             },
         };
+    }
+
+    /// <summary>
+    /// Whether the record passes rule R1 but for its scope: a known type, a known signature algorithm with a 16-byte
+    /// key id, and a record that parses strictly (no string that is not valid UTF-8, which the protobuf parser
+    /// would accept). A store that replaces a record by a newer one asks this first: a record that Load rejects must
+    /// never take the place of one that counts.
+    /// </summary>
+    public static bool IsWellFormed(SignedRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return TrySignerId(record, out _) && RosterLoader.NewRecord(record.Type) is { } message
+            && StrictUtf8.TryMerge(message, record.Record, RosterLoader.SchemaOf(record.Type));
     }
 
     /// <summary>The record's signer key id, or false when the signature block is missing, of an unknown algorithm or malformed.</summary>

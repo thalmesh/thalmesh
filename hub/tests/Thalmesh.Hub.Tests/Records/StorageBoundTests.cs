@@ -163,7 +163,7 @@ public sealed class StorageBoundTests
         var record = EpochKeyRecord.Parser.ParseFrom(plain.Record).ToByteArray();
         var junk = new byte[] { 0x82, 0x06, 0xa0, 0x07 }.Concat(new byte[928]); // unknown field 96, 928 bytes
         var big = t.Identities["node-b"].Sign(RecordType.EpochKey, EpochKeyRecord.Parser.ParseFrom([.. record, .. junk]));
-        Assert.True(big.ToByteArray().Length > PutPrecheck.MaxEpochRecordBytes);
+        Assert.True(big.ToByteArray().Length > PutPrecheck.MaxSmallRecordBytes);
         Assert.NotNull(PutPrecheck.Check(big.ToByteArray(), known, out _));
         Assert.Equal(PutOutcome.Refused, b.Check(big).Outcome);
     }

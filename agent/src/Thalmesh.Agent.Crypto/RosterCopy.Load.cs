@@ -78,7 +78,7 @@ public sealed partial class RosterCopy
         var named = StateOf(scope, root, now).Named;
         foreach (var (key, record) in misplaced)
         {
-            if (Holds(scope, record.Key()) || !RecordCheck.Passes(record, root, named, now))
+            if ((RosterRecordKey.Of(record) is not null && Settled(scope, record)) || !RecordCheck.Passes(record, root, named, now))
             {
                 await TryAsync(scope, "purge of old entry " + key, () => bucket.PurgeAsync(key, ct));
             }

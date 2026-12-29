@@ -102,6 +102,9 @@ public sealed class IdentityVectorTests
         Assert.Equal(Strings(expect, "hubs", sort: false), s.Scope?.Hubs.Where(h => s.ValidNode(h) is not null).ToList() ?? []);
         Assert.Equal(EpochKeys(expect), EpochKeys(s));
         Assert.Equal(expect.GetProperty("scope_version").GetUInt64(), s.Scope?.Version ?? 0);
+        var claims = expect.GetProperty("claims").EnumerateArray().Select(c =>
+            $"{c.GetProperty("host_node").GetString()}:{c.GetProperty("scheduler_role").GetString()}:{c.GetProperty("epoch").GetUInt64()}:{c.GetProperty("conflict").GetBoolean()}");
+        Assert.Equal(claims, s.Roster.Claims().Select(c => $"{c.HostNode}:{c.SchedulerRole}:{c.Epoch}:{c.Conflict}"));
         if (expect.TryGetProperty("leases", out var leases))
         {
             var scope = Vectors.RootElement.GetProperty("scope").GetString()!;

@@ -6,7 +6,7 @@ namespace Thalmesh.Hub.Records;
 /// <summary>
 /// Lookups over a state's stored records, kept up to date per added record so no rule scans the whole roster:
 /// the NodeRecords carrying each identity key, the field projections of those NodeRecords (so a revocation's field
-/// check costs one lookup, however many records carry its key), how many NodeRecords and revocations each signer has
+/// check costs one lookup, however many records carry its key), how many NodeRecords, revocations and claims each signer has
 /// stored, and every NATS user an AdminRecord names.
 /// </summary>
 internal sealed class RosterIndex
@@ -17,6 +17,7 @@ internal sealed class RosterIndex
         new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> nodesBySigner = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> revocationsBySigner = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> claimsBySigner = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> adminUsers = new(StringComparer.Ordinal);
 
@@ -41,6 +42,10 @@ internal sealed class RosterIndex
 
     public void AddRevocation(SignedRecord s) => Count(revocationsBySigner, RosterState.Hex(s.Signature.KeyId));
 
+    public void AddClaim(SignedRecord s) => Count(claimsBySigner, RosterState.Hex(s.Signature.KeyId));
+
+    public void RemoveClaim(SignedRecord s) => claimsBySigner[RosterState.Hex(s.Signature.KeyId)]--;
+
     /// <summary>The stored NodeRecords that carry an identity key.</summary>
     public IReadOnlyList<NodeRecord> Carriers(string keyIdHex) => nodesByKey.TryGetValue(keyIdHex, out var list) ? list : [];
 
@@ -59,6 +64,8 @@ internal sealed class RosterIndex
     public int NodeRecordsBy(string signer) => nodesBySigner.GetValueOrDefault(signer);
 
     public int RevocationsBy(string signer) => revocationsBySigner.GetValueOrDefault(signer);
+
+    public int ClaimsBy(string signer) => claimsBySigner.GetValueOrDefault(signer);
 
     public RosterIndex Clone()
     {
@@ -81,6 +88,11 @@ internal sealed class RosterIndex
         foreach (var (k, v) in revocationsBySigner)
         {
             c.revocationsBySigner[k] = v;
+        }
+
+        foreach (var (k, v) in claimsBySigner)
+        {
+            c.claimsBySigner[k] = v;
         }
 
         c.adminUsers.UnionWith(adminUsers);

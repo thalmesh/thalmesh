@@ -84,8 +84,14 @@ public sealed class RosterMonotoneTests : IDisposable
             scope.NodeRecordBy("b", "node-a", Now - 400),
             scope.Revocation("root", scope.AdminA, string.Empty),
             scope.NewEpochRecord("node-a", Now - 100),
+            scope.Claim("b", "node-a", "dispatcher", 1),
+            scope.Claim("b", "node-a", "other-scheduler", 1),
+            scope.Claim("b", "node-a", "other-scheduler", 2),
+            scope.Claim("a", "node-a", "dispatcher", 3), // goes with admin a
         ]).ToList();
         var expected = Summary(RosterLoader.Load(scope.Root, all, Now).Roster);
+
+        Assert.EndsWith("|node-a=other-scheduler@2", expected);
 
         var random = new Random(4);
         for (var round = 0; round < 20; round++)
@@ -111,6 +117,61 @@ public sealed class RosterMonotoneTests : IDisposable
         Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [forged]));
     }
 
+    [Fact]
+    public async Task OnlyAnAdminMakesTheCopyKeepAClaim()
+    {
+        var (copy, rosters) = Fresh();
+        await copy.OfferAsync(RealScope.Scope, scope.Records);
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [scope.Claim("root", "node-a", "dispatcher", 1), scope.Claim("node-a", "node-a", "dispatcher", 1)]));
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "node-a", "dispatcher", 1)]));
+        rosters.Reload(RealScope.Scope);
+
+        Assert.True(rosters.Verified(RealScope.Scope)!.TryGetClaim("node-a", out var claim));
+        Assert.Equal("dispatcher", claim.SchedulerRole);
+
+        // A higher epoch replaces it, a lower one changes nothing, and a root revocation of the admin purges it.
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "node-a", "dispatcher", 3)]));
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "node-a", "dispatcher", 2)]));
+        var kept = Assert.Single(copy.Records(RealScope.Scope), r => r.Type == RecordType.SchedulerClaim);
+        Assert.Equal(3UL, SchedulerClaim.Parser.ParseFrom(kept.Record).Epoch);
+        await copy.OfferAsync(RealScope.Scope, [scope.Revocation("root", scope.AdminA, string.Empty)]);
+        Assert.DoesNotContain(copy.Records(RealScope.Scope), r => r.Type == RecordType.SchedulerClaim);
+    }
+
+    // The algorithm is not covered by the signature, and the protobuf parser accepts a string that is not UTF-8:
+    // evaluation refuses both, so neither may take the place of a claim that counts or keep the genuine one out.
+    [Fact]
+    public async Task AClaimThatEvaluationRefusesReplacesNothing()
+    {
+        var (copy, rosters) = Fresh();
+        await copy.OfferAsync(RealScope.Scope, scope.Records);
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "node-a", "dispatcher", 1)]));
+        var genuine = scope.Claim("a", "node-a", "dispatcher", 2);
+        var tampered = genuine.Clone();
+        tampered.Signature.Algorithm = SignatureAlgorithm.Unspecified;
+        var notUtf8 = scope.RawClaim("a", [0x1a, 0x01, 0xff, .. genuine.Record.ToByteArray()]);
+
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [tampered, notUtf8]));
+        rosters.Reload(RealScope.Scope);
+        Assert.True(rosters.Verified(RealScope.Scope)!.TryGetClaim("node-a", out var claim));
+        Assert.Equal(1UL, claim.Epoch);
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [genuine]));
+    }
+
+    [Fact]
+    public async Task TheClaimCapCountsSlotsNotChanges()
+    {
+        var (copy, _) = Fresh();
+        await copy.OfferAsync(RealScope.Scope, scope.Records);
+        var claims = Enumerable.Range(0, SignerCap.PerType).Select(i => scope.Claim("a", "host-" + i, "dispatcher", 1)).ToList();
+        Assert.Equal(SignerCap.PerType, await copy.OfferAsync(RealScope.Scope, claims));
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "host-over", "dispatcher", 1)]));
+        Assert.Equal(1, copy.SignerCapRefusals);
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "host-0", "dispatcher", 2)]));
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "host-0", "dispatcher", 3)]));
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "host-over", "dispatcher", 1)])); // no place came free
+    }
+
     private static async Task<int> OfferEachAsync(RosterCopy copy, IEnumerable<SignedRecord> records)
     {
         var stored = 0;
@@ -124,7 +185,8 @@ public sealed class RosterMonotoneTests : IDisposable
 
     private static string Summary(ScopeRoster roster) => string.Join(";", roster.Nodes()
         .OrderBy(n => n.Record.NodeId, StringComparer.Ordinal)
-        .Select(n => n.Record.NodeId + "=" + n.KeyId + "/" + (roster.TryGetCurrentEpochKey(n.Record.NodeId, out var k) ? k.EpochKeyId.ToString() : "-")));
+        .Select(n => n.Record.NodeId + "=" + n.KeyId + "/" + (roster.TryGetCurrentEpochKey(n.Record.NodeId, out var k) ? k.EpochKeyId.ToString() : "-")))
+        + "|" + string.Join(";", roster.Claims().Select(c => c.HostNode + "=" + c.SchedulerRole + "@" + c.Epoch));
 
     private (RosterCopy Copy, IdentityRosters Rosters) Fresh()
     {

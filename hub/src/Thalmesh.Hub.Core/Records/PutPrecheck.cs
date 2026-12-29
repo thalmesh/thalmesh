@@ -12,8 +12,8 @@ public static class PutPrecheck
     /// <summary>Largest SignedRecord the hub accepts.</summary>
     public const int MaxRecordBytes = 8 * 1024;
 
-    /// <summary>Largest EpochKeyRecord (as a SignedRecord) the hub accepts.</summary>
-    public const int MaxEpochRecordBytes = 1024;
+    /// <summary>Largest EpochKeyRecord or SchedulerClaim (as a SignedRecord) the hub accepts.</summary>
+    public const int MaxSmallRecordBytes = 1024;
 
     /// <summary>Returns a refusal reason, or null with the parsed record.</summary>
     public static string? Check(byte[] data, IReadOnlySet<string> knownSigners, out SignedRecord? record)
@@ -33,9 +33,9 @@ public static class PutPrecheck
             return "not a SignedRecord";
         }
 
-        if (record.Type == RecordType.EpochKey && data.Length > MaxEpochRecordBytes)
+        if (IsSmall(record.Type) && data.Length > MaxSmallRecordBytes)
         {
-            return $"an epoch key record must be at most {MaxEpochRecordBytes} bytes";
+            return $"an epoch key record or scheduler claim must be at most {MaxSmallRecordBytes} bytes";
         }
 
         if (SignedEnvelope.HasUnknownFields(record))
@@ -51,4 +51,7 @@ public static class PutPrecheck
 
         return knownSigners.Contains(RosterState.Hex(sig.KeyId)) ? null : Refusals.UnknownSigner;
     }
+
+    /// <summary>The types that are replaced in place, so that their history counts too: a tighter limit.</summary>
+    internal static bool IsSmall(RecordType type) => type is RecordType.EpochKey or RecordType.SchedulerClaim;
 }
