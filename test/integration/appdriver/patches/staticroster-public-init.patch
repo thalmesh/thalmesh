@@ -1,0 +1,21 @@
+--- a/Sources/ThalmeshClient/Crypto/ScopeRoster.swift	2026-12-27 00:56:38
++++ b/Sources/ThalmeshClient/Crypto/ScopeRoster.swift	2026-12-27 00:56:41
+@@ -28,15 +28,15 @@
+     func currentEpochKey(nodeID: String) -> EpochPublicKey?
+ }
+ 
+-/// A roster given in full, for tests. Its init is internal: it makes an
+-/// EpochPublicKey from any raw key, and only a verified roster may.
++/// A roster given in full, for tests and for the integration testbed's app
++/// driver, which builds it from a roster it has already verified.
+ public struct StaticRoster: ScopeRoster {
+     public let scope: String
+     public var nodes: [RosterNode]
+     private var epochKeys: [String: EpochPublicKey]
+ 
+     /// `epochKeys` maps node ids to their current epoch public keys.
+-    init(scope: String, nodes: [RosterNode], epochKeys: [String: P256.KeyAgreement.PublicKey] = [:]) {
++    public init(scope: String, nodes: [RosterNode], epochKeys: [String: P256.KeyAgreement.PublicKey] = [:]) {
+         self.scope = scope
+         self.nodes = nodes
+         self.epochKeys = epochKeys.mapValues { EpochPublicKey(key: $0) }

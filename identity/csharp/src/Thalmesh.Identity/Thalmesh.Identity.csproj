@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>Thalmesh.Identity</RootNamespace>
+    <!-- One lock file for a plain restore and a native AOT publish of a program that uses this library. -->
+    <RuntimeIdentifiers>linux-arm64;linux-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Thalmesh.Identity.Tests" />
+    <InternalsVisibleTo Include="Thalmesh.Identity.AotSmoke" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../external/thalmesh-messaging/csharp/Thalmesh.Messaging/Thalmesh.Messaging.csproj" />
+  </ItemGroup>
+</Project>

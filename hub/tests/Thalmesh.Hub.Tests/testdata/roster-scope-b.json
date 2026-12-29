@@ -1,0 +1,10 @@
+{
+  "scope": "scope-b",
+  "nodes": [
+    { "id": "node-x", "kind": "node", "mailbox": "xh2iuycpawt7zbngxgep", "nkey": "UBG5OOXDSOD2PCGHZNCVF2IEVEVC6L6PSHO53ZHW7ZJJC74UASAWV5QA",
+      "roles": ["hub"], "leaf_urls": ["nats-leaf://hub-3.example.test:7422"] },
+    { "id": "node-a", "kind": "node", "mailbox": "hjng47qw4okcusziwgvm", "nkey": "UDDZT3R3LJA7FZOSTVIPHVPRD4TJSU6AHJGAJV7YY3SIE3YEC3P4THOF",
+      "roles": ["hub"], "leaf_urls": ["nats-leaf://hub-1.example.test:7422"] }
+  ],
+  "hubs": ["node-gone", "node-x", "node-a"]
+}

@@ -1,0 +1,87 @@
+{
+  "description": "epoch key deletion: a key goes once now \u003e= superseded_at + 8 days (saturating); never the newest; never one whose successor was not published (superseded_at 0).",
+  "cases": [
+    {
+      "name": "one day before the deadline",
+      "keys": [
+        {
+          "epoch_key_id": "aab16f8b2e7f1362ae6e7fd9ce557425",
+          "created_at_unix_ms": 1,
+          "superseded_at_unix_ms": 86400005
+        },
+        {
+          "epoch_key_id": "604d07437641e472c4e98aa598633c70",
+          "created_at_unix_ms": 86400000,
+          "superseded_at_unix_ms": 0
+        }
+      ],
+      "now_unix_ms": 777600004,
+      "deletable": []
+    },
+    {
+      "name": "at the deadline",
+      "keys": [
+        {
+          "epoch_key_id": "aab16f8b2e7f1362ae6e7fd9ce557425",
+          "created_at_unix_ms": 1,
+          "superseded_at_unix_ms": 86400005
+        },
+        {
+          "epoch_key_id": "604d07437641e472c4e98aa598633c70",
+          "created_at_unix_ms": 86400000,
+          "superseded_at_unix_ms": 0
+        }
+      ],
+      "now_unix_ms": 777600005,
+      "deletable": [
+        "aab16f8b2e7f1362ae6e7fd9ce557425"
+      ]
+    },
+    {
+      "name": "successor never published",
+      "keys": [
+        {
+          "epoch_key_id": "aab16f8b2e7f1362ae6e7fd9ce557425",
+          "created_at_unix_ms": 1,
+          "superseded_at_unix_ms": 0
+        },
+        {
+          "epoch_key_id": "604d07437641e472c4e98aa598633c70",
+          "created_at_unix_ms": 86400000,
+          "superseded_at_unix_ms": 0
+        }
+      ],
+      "now_unix_ms": 8640000000,
+      "deletable": []
+    },
+    {
+      "name": "only the newest",
+      "keys": [
+        {
+          "epoch_key_id": "aab16f8b2e7f1362ae6e7fd9ce557425",
+          "created_at_unix_ms": 1,
+          "superseded_at_unix_ms": 0
+        }
+      ],
+      "now_unix_ms": 8640000000,
+      "deletable": []
+    },
+    {
+      "name": "superseded_at near the int64 limit",
+      "keys": [
+        {
+          "epoch_key_id": "aab16f8b2e7f1362ae6e7fd9ce557425",
+          "created_at_unix_ms": 1,
+          "superseded_at_unix_ms": 9223372036854775802
+        },
+        {
+          "epoch_key_id": "604d07437641e472c4e98aa598633c70",
+          "created_at_unix_ms": 86400000,
+          "superseded_at_unix_ms": 0
+        }
+      ],
+      "now_unix_ms": 9223372036854775807,
+      "deletable": []
+    }
+  ]
+}

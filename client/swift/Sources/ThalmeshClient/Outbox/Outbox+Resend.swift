@@ -1,0 +1,69 @@
+import Foundation
+import ThalmeshMessaging
+
+extension Outbox {
+    /// Drops what has expired or whose node left the roster, and republishes what is due: the same bytes, the
+    /// wait doubling from 10 minutes up to 6 hours. Once messages are never resent. A store error stops the
+    /// pass; the next call carries on.
+    public func resendDue(now: Int64) async throws {
+        for entry in try await store.entries(scope: scope) {
+            if now - TMReceiverRules.skewMs > entry.deadline {  // expiry first: a revoked, expired entry counts expired
+                try await drop(entry, counter: "expired")
+            } else if roster.node(entry.node) == nil {
+                try await drop(entry, counter: "dropped.revoked")
+            } else if !entry.once, now >= entry.lastSent + entry.interval {
+                let schedule = OutboxSchedule.backOff(observed: entry.lastSent, cap: Self.maxInterval)
+                try await publish(entry, schedule: schedule, now: now)
+            }
+        }
+    }
+
+    /// Republishes every live resendable entry for `node` now and starts its waits over, for when the node
+    /// is known to be reachable again.
+    public func kick(node: String, now: Int64) async throws {
+        for entry in try await store.entries(scope: scope)
+        where entry.node == node && !entry.once && now - TMReceiverRules.skewMs <= entry.deadline {
+            try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
+        }
+    }
+
+    /// `kick`s every node that has an entry in the scope, for when the link came back after a failure.
+    public func kickAll(now: Int64) async throws {
+        let nodes = Set(try await store.entries(scope: scope).map(\.node))
+        for node in nodes.sorted() {
+            try await kick(node: node, now: now)
+        }
+    }
+
+    private func drop(_ entry: OutboxEntry, counter: String) async throws {
+        if try await store.remove(scope: scope, envelopeID: entry.envelopeID) != nil {
+            count(counter)
+        }
+    }
+}
+
+/// The end-to-end acks the receiver passes on settle the outbox's entries.
+extension Outbox: AckSink {
+    /// Removes the entries `envelopeIDs` that were sent to `node`. An ack from another node counts as
+    /// `ack.wrong_node` and writes nothing; an unknown id is ignored. A store error counts as `store.failed`
+    /// (the entry stays and is resent; the duplicate is acked again).
+    public func acked(_ envelopeIDs: [Data], by node: String, scope: String) async {
+        guard scope == self.scope else {
+            return
+        }
+        for id in envelopeIDs {
+            do {
+                guard let entry = try await store.entry(scope: scope, envelopeID: id) else {
+                    continue
+                }
+                if entry.node != node {
+                    count("ack.wrong_node")
+                } else if try await store.remove(scope: scope, envelopeID: id) != nil {
+                    count("acked")
+                }
+            } catch {
+                count("store.failed")
+            }
+        }
+    }
+}

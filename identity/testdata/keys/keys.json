@@ -1,0 +1,77 @@
+{
+  "description": "Key ids (contracts 1.2) and context-bound ECDSA P-256 signatures, r||s. All hex.",
+  "signing": [
+    {
+      "name": "root",
+      "private_scalar": "641c6337503c50910324c8060138220eba2a9b5e4e0bae2be50039c1cc71026d",
+      "public_key": "04fb96d35a7761982237f85e4e7fd80c84b27848ed15e7f6a667532d8ac240cbf8423c2ea90451079ff04372b62591ef58cfeebeeebaae02c7dfed2b4b34f47b78",
+      "key_id": "d9f984fb3d3c2d82535b3b5dccdebfa5"
+    },
+    {
+      "name": "admin-1",
+      "private_scalar": "b4092ea7070a7c0eae5bd23eb0ced1612e1aa9d9938457b7350a400c5b23cb08",
+      "public_key": "04a8c2a40cec63a54d55010f0391211ef195bd3eabb15e070dc718d3c850b9a80ecdd9f476a4eb8a16f4f6d7540146429a7c78ae7276d26a6204f3b90b76b7423f",
+      "key_id": "8aed0500c23a34888f4ca69426557d60"
+    },
+    {
+      "name": "node-a",
+      "private_scalar": "3d4bf49b4bbb8cab49a00559663c4fd82ef221a3322279a58947f8b7824d1423",
+      "public_key": "04719e0c83a421f0b2cc0f98b8942e451b8d8cfa009c07bdc7f4bd875ac72628308b139c381a782e189f5439b65dc93d6f254114ba42958c3035f35cc0cc4745d4",
+      "key_id": "7735fa30179bc1de4efca9a0f49d58f1"
+    }
+  ],
+  "epoch": [
+    {
+      "private_scalar": "e4971d20858869104b8d318e673feb0c8b44829300b70cbc5c9a214510894287",
+      "public_key": "049f0a08325cc58d5d98878ebbd31e104dc421351fbc80c69af8d9abb5345bee9154504212a61d833231dc04eb77fa5ed5c3376f8f630d7496d9e3f4bb6cb42abf",
+      "epoch_key_id": "d6709261668dc4da4d2f8ea552ab9864"
+    },
+    {
+      "private_scalar": "5f20294024c9e7fc3f6c371cf841f6c37a010ae427abec34dea3bf9edf5ae592",
+      "public_key": "04fe308b7292712b3006d8260ae3f13810223e1fdf6c3f330e7d62ee99ed19fb6a767d3c062c216af09350900a01a6e6a3ba4b66c6c9463a10b22d55087b51dcfe",
+      "epoch_key_id": "663a71f70a4c0905e9eacfeab2ca72f8"
+    }
+  ],
+  "signatures": [
+    {
+      "name": "low S (as signers emit)",
+      "public_key": "04719e0c83a421f0b2cc0f98b8942e451b8d8cfa009c07bdc7f4bd875ac72628308b139c381a782e189f5439b65dc93d6f254114ba42958c3035f35cc0cc4745d4",
+      "context": "thalmesh.v1.SignedBody",
+      "message": "6120626f6479",
+      "signature": "8408f5273161cdf5b23aaba7d71efbaeb8c38965dc4cc19c310acb463dde755527e07658be92f8d95003a337e41ee9a3737fe9e00dd94450eef864263d3bd384",
+      "valid": true
+    },
+    {
+      "name": "high S (verifiers accept)",
+      "public_key": "04719e0c83a421f0b2cc0f98b8942e451b8d8cfa009c07bdc7f4bd875ac72628308b139c381a782e189f5439b65dc93d6f254114ba42958c3035f35cc0cc4745d4",
+      "context": "thalmesh.v1.SignedBody",
+      "message": "6120626f6479",
+      "signature": "8408f5273161cdf5b23aaba7d71efbaeb8c38965dc4cc19c310acb463dde7555d81f89a6416d0727affc5cc81be1165c496710cd993e5a3404c1669cbf2751cd",
+      "valid": true
+    },
+    {
+      "name": "other context",
+      "public_key": "04719e0c83a421f0b2cc0f98b8942e451b8d8cfa009c07bdc7f4bd875ac72628308b139c381a782e189f5439b65dc93d6f254114ba42958c3035f35cc0cc4745d4",
+      "context": "thalmesh.v1.RosterRecord",
+      "message": "6120626f6479",
+      "signature": "8408f5273161cdf5b23aaba7d71efbaeb8c38965dc4cc19c310acb463dde755527e07658be92f8d95003a337e41ee9a3737fe9e00dd94450eef864263d3bd384",
+      "valid": false
+    },
+    {
+      "name": "other message",
+      "public_key": "04719e0c83a421f0b2cc0f98b8942e451b8d8cfa009c07bdc7f4bd875ac72628308b139c381a782e189f5439b65dc93d6f254114ba42958c3035f35cc0cc4745d4",
+      "context": "thalmesh.v1.SignedBody",
+      "message": "6120626f6459",
+      "signature": "8408f5273161cdf5b23aaba7d71efbaeb8c38965dc4cc19c310acb463dde755527e07658be92f8d95003a337e41ee9a3737fe9e00dd94450eef864263d3bd384",
+      "valid": false
+    },
+    {
+      "name": "other key",
+      "public_key": "04fb96d35a7761982237f85e4e7fd80c84b27848ed15e7f6a667532d8ac240cbf8423c2ea90451079ff04372b62591ef58cfeebeeebaae02c7dfed2b4b34f47b78",
+      "context": "thalmesh.v1.SignedBody",
+      "message": "6120626f6479",
+      "signature": "8408f5273161cdf5b23aaba7d71efbaeb8c38965dc4cc19c310acb463dde755527e07658be92f8d95003a337e41ee9a3737fe9e00dd94450eef864263d3bd384",
+      "valid": false
+    }
+  ]
+}

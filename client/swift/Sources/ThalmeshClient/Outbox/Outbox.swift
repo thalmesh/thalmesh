@@ -1,0 +1,110 @@
+import Foundation
+import ThalmeshIdentity
+import ThalmeshMessaging
+
+/// The sending half of a device: seals messages, publishes them, and resends each until the destination
+/// acks it or it expires.
+///
+/// `send` assigns the lane's seq, seals with `EnvelopeSealer`, files the sealed bytes in the `OutboxStore` and
+/// publishes once. The caller then calls `resendDue` now and then (about once a minute is enough) and `kick`
+/// when a node comes back. Resends send the same bytes with the same hub dedup id, so a hub that already has
+/// the message stores nothing. Every method takes the clock as `now` (unix ms) and every publish needs a link:
+/// call `connect()` on the transport first. A failed publish is not an error here; the entry stays filed.
+///
+/// An entry stays sealed to the destination's epoch key that was current when it was sent. If the destination
+/// rotates and drops that key before acking, the resends cannot be opened and the entry expires at its deadline.
+public actor Outbox {
+    /// The wait before the first resend; it doubles after each.
+    public static let firstInterval: Int64 = 10 * 60 * 1000
+    /// The longest wait between resends.
+    public static let maxInterval: Int64 = 6 * 60 * 60 * 1000
+    /// How long a once message lives.
+    public static let onceLifetime: Int64 = 10 * 60 * 1000
+
+    let scope: String
+    let sealer: EnvelopeSealer
+    let store: any OutboxStore
+    let transport: any MailboxTransport
+    var roster: Roster
+    var counters: [String: Int] = [:]
+
+    /// Creates an outbox for the scope of `roster`, which must already be verified (`Roster.load`).
+    public init(
+        sealer: EnvelopeSealer,
+        roster: Roster,
+        store: any OutboxStore,
+        transport: any MailboxTransport
+    ) {
+        self.scope = roster.scope
+        self.sealer = sealer
+        self.roster = roster
+        self.store = store
+        self.transport = transport
+    }
+
+    /// Swaps in a newer verified roster of the same scope (another scope is ignored). Entries for a node that
+    /// left it are dropped by the next `resendDue`.
+    public func setRoster(_ newRoster: Roster) {
+        if newRoster.scope == scope {
+            roster = newRoster
+        }
+    }
+
+    /// How often things happened: `published`, `publish.failed`, `acked`, `ack.wrong_node`, `expired`,
+    /// `dropped.revoked`, `store.failed`.
+    public var counts: [String: Int] {
+        counters
+    }
+
+    /// Seals `body` for `node`, files it and publishes it once; returns the envelope id.
+    ///
+    /// The caller sets `kind`, `lane`, `payload` and, as needed, `unordered`, `once`, `expires_at`, `re`,
+    /// `from` and `message_class`; `once` caps the expiry at ten minutes. The sealer stamps the rest.
+    /// - Throws: `SendError` for a body no receiver would take (nothing is filed and no seq is used), or a
+    ///   store error. An ordered message whose seq was already taken when sealing failed (`IdentityError.tooLarge`)
+    ///   or the store `put` failed has used that seq up and leaves a gap in its lane; the receiver gives the gap
+    ///   up after its gap wait.
+    @discardableResult
+    public func send(_ body: TMBody, to node: String, now: Int64) async throws -> Data {
+        try sealer.check(body, to: node, roster: roster)
+        var capped = body
+        if body.once {
+            let latest = now + Self.onceLifetime
+            capped.expiresAtUnixMs = body.expiresAtUnixMs == 0 ? latest : min(body.expiresAtUnixMs, latest)
+        }
+        let seq = body.unordered ? 0 : try await store.nextSeq(scope: scope, lane: body.lane)
+        let sealed = try sealer.seal(capped, to: node, seq: seq, now: now, roster: roster)
+        let entry = OutboxEntry(
+            scope: scope,
+            envelopeID: sealed.envelopeID,
+            node: node,
+            subject: sealed.subject,
+            payload: sealed.payload,
+            deadline: sealed.deadline,
+            once: body.once,
+            lastSent: now,
+            interval: Self.firstInterval)
+        try await store.put(entry)
+        try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
+        return sealed.envelopeID
+    }
+
+    /// Publishes `entry` and records the attempt with one conditional store write, whether it worked or not,
+    /// so a failing link is retried on the schedule and not on every pass. An entry acked meanwhile stays gone.
+    func publish(_ entry: OutboxEntry, schedule: OutboxSchedule, now: Int64) async throws {
+        var delta = 0
+        do {
+            _ = try await transport.publish(subject: entry.subject, payload: entry.payload, msgID: entry.messageID)
+            count("published")
+            delta = 1
+        } catch {
+            count("publish.failed")
+        }
+        _ = try await store.markSent(
+            scope: scope, envelopeID: entry.envelopeID, lastSent: now, schedule: schedule, attemptsDelta: delta)
+    }
+
+    func count(_ name: String) {
+        counters[name, default: 0] += 1
+    }
+}

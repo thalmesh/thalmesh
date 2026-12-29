@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <!-- One lock file for a plain restore and a native AOT publish to any of these. -->
+    <RuntimeIdentifiers>linux-arm64;linux-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+    <RootNamespace>Thalmesh.Identity.AotSmoke</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Thalmesh.Identity/Thalmesh.Identity.csproj" />
+  </ItemGroup>
+</Project>

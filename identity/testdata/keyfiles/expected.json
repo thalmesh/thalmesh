@@ -1,0 +1,11 @@
+{
+  "description": "Key files: each language writes these keys to keyfiles/\u003clang\u003e/ (identity.key; epoch/\u003cepoch_key_id\u003e.key, .created, .superseded) and loads the files of every language. The scalars are given so writers can rebuild the keys.",
+  "identity_private_scalar": "6096094fe830ac973047ad52ae7a0eac2853c80f3b672414a65573605fb29270",
+  "identity_public_key": "04821b12f44c836e7b75541d6e3324db7ee59e5481c6cb2bb41d17d9d48d860a1060dae5b95676f6d03bf1143cfe8e75e85d5948ad836721c21db118800297ac04",
+  "identity_key_id": "f58e5bc0560bfde4125e43a1b9dcdc15",
+  "epoch_private_scalar": "cd5d785a74a2356df25ea9140c6f58a6a4ca6fa9ab07bb2fa26c878314b8f61e",
+  "epoch_public_key": "04a70d1b117856016ae08d7bb5f6a4aafb7f84dca55f90725472908b6ee61a682dcc16de7bdcbf8b53f2ff9b96074d9456af3bc06c34c0c7f83c016366916d2488",
+  "epoch_key_id": "de83d950e053a485514f568998439a0d",
+  "epoch_created_at_unix_ms": 1800000000000,
+  "epoch_superseded_at_unix_ms": 1800086400000
+}

@@ -1,0 +1,3 @@
+[submodule "external/thalmesh-messaging"]
+	path = external/thalmesh-messaging
+	url = https://github.com/thalmesh/thalmesh-messaging.git

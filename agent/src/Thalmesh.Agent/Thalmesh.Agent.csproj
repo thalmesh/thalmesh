@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>thalmesh-agent</AssemblyName>
+    <RootNamespace>Thalmesh.Agent.Host</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <StripSymbols>true</StripSymbols>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- Only for the LibraryImport calls of the service commands (getuid, _NSGetExecutablePath in Service/), whose
+         generated marshalling needs unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Thalmesh.Agent.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Thalmesh.Agent.Nats/Thalmesh.Agent.Nats.csproj" />
+    <ProjectReference Include="../Thalmesh.Agent.Crypto/Thalmesh.Agent.Crypto.csproj" />
+  </ItemGroup>
+</Project>

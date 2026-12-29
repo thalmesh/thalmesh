@@ -1,0 +1,11 @@
+namespace Thalmesh.Agent.Receive;
+
+/// <summary>What the mailbox puller hands pulled messages to (<see cref="MailReceiver"/>).</summary>
+public interface IMailHandler
+{
+    /// <summary>Handles one mailbox message; a storage error throws, so the message stays unacked.</summary>
+    Task<ReceiveOutcome> HandleAsync(string subject, byte[] data, CancellationToken ct = default);
+
+    /// <summary>Sends every queued end-to-end ack now.</summary>
+    Task FlushAcksAsync(CancellationToken ct = default);
+}

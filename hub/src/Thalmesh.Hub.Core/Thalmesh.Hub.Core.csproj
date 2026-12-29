@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <RootNamespace>Thalmesh.Hub</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NATS.Client.Core" Version="3.4.1" />
+    <PackageReference Include="NATS.Client.JetStream" Version="3.4.1" />
+    <PackageReference Include="NATS.Client.KeyValueStore" Version="3.4.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../external/thalmesh-messaging/csharp/Thalmesh.Messaging/Thalmesh.Messaging.csproj" />
+    <ProjectReference Include="../../../identity/csharp/src/Thalmesh.Identity/Thalmesh.Identity.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Thalmesh.Hub.Tests" />
+  </ItemGroup>
+</Project>

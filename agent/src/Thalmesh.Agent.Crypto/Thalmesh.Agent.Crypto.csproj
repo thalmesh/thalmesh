@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <RootNamespace>Thalmesh.Agent.Crypto</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Thalmesh.Agent.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Thalmesh.Agent.Core/Thalmesh.Agent.Core.csproj" />
+    <ProjectReference Include="../Thalmesh.Agent.Nats/Thalmesh.Agent.Nats.csproj" />
+    <ProjectReference Include="../../../identity/csharp/src/Thalmesh.Identity/Thalmesh.Identity.csproj" />
+  </ItemGroup>
+</Project>

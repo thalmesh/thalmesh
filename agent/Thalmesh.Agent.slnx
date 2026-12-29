@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Thalmesh.Agent.Core/Thalmesh.Agent.Core.csproj" />
+    <Project Path="src/Thalmesh.Agent.Crypto/Thalmesh.Agent.Crypto.csproj" />
+    <Project Path="src/Thalmesh.Agent.Nats/Thalmesh.Agent.Nats.csproj" />
+    <Project Path="src/Thalmesh.Agent/Thalmesh.Agent.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Thalmesh.Agent.Tests/Thalmesh.Agent.Tests.csproj" />
+  </Folder>
+</Solution>

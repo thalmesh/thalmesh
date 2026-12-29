@@ -1,0 +1,162 @@
+using System.Collections.Concurrent;
+using NATS.Client.Core;
+using Thalmesh.Hub.Lease;
+using Thalmesh.Hub.Service;
+using Thalmesh.Hub.Tests.Nats;
+using Thalmesh.Hub.Tests.Records;
+
+namespace Thalmesh.Hub.Tests.Lease;
+
+/// <summary>
+/// The hub-to-hub path on a real nats-server: the second hub of the scope reaches this hub over wss with its peer
+/// user, pinned to the scope's CA, reads the hub-role lease and puts its own; the peer user may do nothing else.
+/// Fails when nats-server is missing.
+/// </summary>
+public sealed class PeerPathTests
+{
+    private const string Peer = "hub-w";
+
+    [Fact]
+    public async Task TheHubLeaseTravelsOverWssPinnedToTheScopesCa()
+    {
+        using var ca = new TestCa();
+        using var stranger = new TestCa();
+        await using var f = await ApiFixture.StartAsync(secondHub: true, tls: ca);
+        var s = f.Scope;
+        var peer = TestKey.Create();
+        var auth = NatsAuthOpts.Default with { NKey = peer.Public, Seed = peer.Seed };
+        WithPeer(s, peer, [s.WebSocketUrl]);
+        await using (var before = Leases(f, auth, new PinnedCa(ca.CaFile)))
+        {
+            Assert.DoesNotContain(LoopbackScope.HubNode, (await before.GetAsync()).Reachable); // not rendered yet
+        }
+
+        await RenderAndReloadAsync(s);
+        await using var peers = Leases(f, auth, new PinnedCa(ca.CaFile));
+        var first = await peers.GetAsync();
+        Assert.Contains(LoopbackScope.HubNode, first.Reachable);
+        Assert.Empty(first.Views);
+        var lease = f.Records.Lease(HubLeaseLoop.Role, Peer, 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        Assert.Equal(new PutTally(2, 2), await peers.PutAsync(lease)); // this hub's own server and the peer
+        Assert.Contains(new LeaseView(Peer, 1, Messaging.V1.LeaseRecord.Parser.ParseFrom(lease.Record).RenewedAtUnixMs), (await peers.GetAsync()).Views);
+
+        await using var wrongCa = Leases(f, auth, new PinnedCa(stranger.CaFile));
+        Assert.DoesNotContain(LoopbackScope.HubNode, (await wrongCa.GetAsync()).Reachable);
+    }
+
+    [Fact]
+    public async Task OnlyWssUrlsAreDialledEveryOneIsTriedAndAnUnreachablePeerIsJustAbsent()
+    {
+        using var ca = new TestCa();
+        await using var f = await ApiFixture.StartAsync(secondHub: true, tls: ca);
+        var s = f.Scope;
+        var peer = TestKey.Create();
+        var auth = NatsAuthOpts.Default with { NKey = peer.Public, Seed = peer.Seed };
+        var dead = "wss://" + NatsServerProcess.FreeAddress();
+        WithPeer(s, peer, [dead, s.WebSocketUrl]);
+        await RenderAndReloadAsync(s);
+        await using var peers = Leases(f, auth, new PinnedCa(ca.CaFile));
+        Assert.Contains(LoopbackScope.HubNode, (await peers.GetAsync()).Reachable); // the dead first URL is passed over
+
+        WithPeer(s, peer, [dead, s.WebSocketUrl.Replace("wss://", "ws://", StringComparison.Ordinal)]);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.DoesNotContain(LoopbackScope.HubNode, (await peers.GetAsync()).Reachable);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(15), $"an unreachable peer took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public async Task APeerUserMayCallTheHubApiAndNothingElse()
+    {
+        await using var f = await ApiFixture.StartAsync(secondHub: true);
+        var s = f.Scope;
+        var peer = TestKey.Create();
+        WithPeer(s, peer, [s.WebSocketUrl]);
+        await RenderAndReloadAsync(s);
+        await using var ws = new NatsConnection(peer.Opts(s.WebSocketUrl, "_INBOX_" + Peer));
+        var errors = new ConcurrentQueue<string>();
+        ws.ServerError += (_, e) =>
+        {
+            errors.Enqueue(e.Error);
+            return ValueTask.CompletedTask;
+        };
+        await ws.ConnectAsync();
+        foreach (var subject in new[] { "$JS.API.STREAM.INFO.MAIL", "$JS.API.INFO", $"$JS.API.CONSUMER.MSG.NEXT.MAIL.mb-{s.Mailboxes[LoopbackScope.HubNode]}" })
+        {
+            await ws.PublishAsync(subject, "x"u8.ToArray(), replyTo: $"_INBOX_{Peer}.x");
+        }
+
+        await using var sub = await ws.SubscribeCoreAsync<byte[]>($"_INBOX_{LoopbackScope.HubNode}.>");
+        await ws.PingAsync();
+        await WaitAsync(() => errors.Count >= 4);
+        Assert.Contains(errors, e => e.Contains("Permissions Violation for Publish to \"$JS.API.STREAM.INFO.MAIL\"", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("Permissions Violation for Publish to \"$JS.API.INFO\"", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("Permissions Violation for Publish to \"$JS.API.CONSUMER.MSG.NEXT.MAIL", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("Permissions Violation for Subscription to", StringComparison.Ordinal));
+
+        await using var standard = new NatsConnection(peer.Opts("nats://" + s.Settings.Listen));
+        var e1 = await Assert.ThrowsAnyAsync<NatsException>(async () => await standard.ConnectAsync());
+        Assert.Contains("Authorization Violation", e1.ToString(), StringComparison.Ordinal);
+        var e2 = await Assert.ThrowsAsync<IOException>(async () => await RawLeafClient.ConnectAsync(s.Settings.LeafListen, peer, "peer"));
+        Assert.Contains("Authorization Violation", e2.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARemovedPeerUserLosesItsWebSocketAtTheReload()
+    {
+        await using var f = await ApiFixture.StartAsync(secondHub: true);
+        var s = f.Scope;
+        var peer = TestKey.Create();
+        WithPeer(s, peer, [s.WebSocketUrl]);
+        await RenderAndReloadAsync(s);
+        await using var ws = new NatsConnection(peer.Opts(s.WebSocketUrl, "_INBOX_" + Peer));
+        var closed = 0;
+        ws.ConnectionDisconnected += (_, _) =>
+        {
+            Interlocked.Increment(ref closed);
+            return ValueTask.CompletedTask;
+        };
+        await ws.ConnectAsync();
+        Assert.Equal(NatsConnectionState.Open, ws.ConnectionState);
+
+        WithPeer(s, null, [s.WebSocketUrl]);
+        await RenderAndReloadAsync(s);
+        await WaitAsync(() => Volatile.Read(ref closed) > 0);
+        Assert.True(Volatile.Read(ref closed) > 0, "the removed peer user kept its WebSocket connection");
+        await using var again = new NatsConnection(peer.Opts(s.WebSocketUrl, "_INBOX_" + Peer));
+        var refused = await Assert.ThrowsAnyAsync<NatsException>(async () => await again.ConnectAsync());
+        Assert.Contains("Authorization Violation", refused.ToString(), StringComparison.Ordinal);
+    }
+
+    private static LeaseClient Leases(ApiFixture f, NatsAuthOpts auth, PinnedCa ca)
+    {
+        var links = new PeerLinks(Peer, f.Scope.Service, () => f.Scope.Roster, auth, ca.Validate);
+        return new LeaseClient(new WssPeerLeases(LoopbackScope.Scope, links, () => f.Roster.Published, f.Verifier), links);
+    }
+
+    private static void WithPeer(LoopbackScope s, TestKey? peer, List<string> hubUrls) => s.Roster = s.Roster with
+    {
+        Hubs = [LoopbackScope.HubNode, Peer],
+        Nodes = s.Roster.Nodes.Select(n => n.Id switch
+        {
+            LoopbackScope.HubNode => n with { AppUrls = hubUrls },
+            Peer => n with { PeerNatsUser = peer?.Public },
+            _ => n,
+        }).ToList(),
+    };
+
+    private static async Task RenderAndReloadAsync(LoopbackScope s)
+    {
+        await File.WriteAllTextAsync(s.HubConfPath, s.Render());
+        await new SignalReloader(s.Bin, () => s.Hub.Pid).ReloadAsync();
+        await Task.Delay(500);
+    }
+
+    private static async Task WaitAsync(Func<bool> done)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!done() && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+    }
+}

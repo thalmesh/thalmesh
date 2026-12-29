@@ -1,0 +1,23 @@
+# The only place that fetches the submodule external/thalmesh-messaging (public), with the job's own GITHUB_TOKEN.
+name: messaging submodule
+description: Checks out external/thalmesh-messaging at the commit this repository pins.
+inputs:
+  token:
+    description: The job's github.token (thalmesh/thalmesh-messaging is public).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: pinned commit
+      id: pin
+      shell: bash
+      run: |
+        sha="$(git rev-parse HEAD:external/thalmesh-messaging)"
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: thalmesh/thalmesh-messaging
+        ref: ${{ steps.pin.outputs.sha }}
+        path: external/thalmesh-messaging
+        token: ${{ inputs.token }}
+        persist-credentials: false

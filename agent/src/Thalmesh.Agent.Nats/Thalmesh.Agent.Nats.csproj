@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <RootNamespace>Thalmesh.Agent.Nats</RootNamespace>
+    <!-- LibraryImport (source-generated P/Invoke for the reload signal) emits unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Thalmesh.Agent.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NATS.Client.Core" Version="3.4.1" />
+    <PackageReference Include="NATS.Client.JetStream" Version="3.4.1" />
+    <PackageReference Include="NATS.Client.KeyValueStore" Version="3.4.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Thalmesh.Agent.Core/Thalmesh.Agent.Core.csproj" />
+  </ItemGroup>
+</Project>

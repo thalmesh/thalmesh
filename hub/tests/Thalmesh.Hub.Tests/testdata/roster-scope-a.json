@@ -1,0 +1,50 @@
+{
+  "scope": "scope-a",
+  "nodes": [
+    {
+      "id": "node-a",
+      "kind": "node",
+      "mailbox": "zan6augvpjvs42mxeb4c",
+      "nkey": "UB6GI4QNE5ZNU7LM2RXMPIXXCEZRSXAMDDAZWYM46CCTUX6QGVEK2RMN",
+      "roles": [
+        "hub"
+      ],
+      "leaf_urls": [
+        "nats-leaf://hub-1.example.test:7422"
+      ],
+      "app_urls": [
+        "wss://hub-1.example.test:8443"
+      ]
+    },
+    {
+      "id": "node-b",
+      "kind": "node",
+      "mailbox": "n6sia6tfe732nvp7jrq5",
+      "nkey": "UDL3NKV42MANT45DFSWWEJJRLXE35NGSJHIVQJB2Q2KGLHX3ADG75IAJ",
+      "roles": [
+        "hub",
+        "assistant"
+      ],
+      "leaf_urls": [
+        "nats-leaf://hub-2.example.test:7422"
+      ],
+      "peer_nats_user": "UC3IK2INE4LMTAGMJKMYXS5KSYKSI2OHUMS2P45SJIFGNDJ6JLAQTXAU"
+    },
+    {
+      "id": "app-1",
+      "kind": "app",
+      "mailbox": "u7rosnvdbooylckkh5sf",
+      "nkey": "UATYBJ32ZYYK64CWHDKAQPG3MSV6AKVG325AON76FT2TBQRHU24Z3ZWG"
+    }
+  ],
+  "admins": [
+    {
+      "key_id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "nats_user": "UBUNDPFZ6WOVI6VXRASF3OF4NP7JODWWDX47B2BPWTCWOJ6JUVN3YUKC"
+    }
+  ],
+  "hubs": [
+    "node-a",
+    "node-b"
+  ]
+}

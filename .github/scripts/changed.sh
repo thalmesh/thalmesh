@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Reads changed paths on stdin, one per line, and prints which CI jobs they need as "<job>=true|false" lines.
+# A path nobody lists here runs everything. "changed.sh all" prints true for every job.
+set -euo pipefail
+
+go=false csharp=false swift=false client=false agent=false hub=false testbed=false
+all() { go=true csharp=true swift=true client=true agent=true hub=true testbed=true; }
+
+if [ "${1:-}" = all ]; then
+  all
+else
+  while IFS= read -r path; do
+    case "$path" in
+      *.md | .gitignore) ;;
+      identity/testdata/*) all ;; # the shared vectors
+      identity/csharp/*) csharp=true agent=true hub=true ;; # the agent and the hub build on the C# library
+      identity/swift/*) swift=true client=true ;; # the client opens through it
+      Package.swift | Package.resolved) swift=true client=true ;; # the root package builds both (identity-swift runs from it too)
+      client/swift/*) client=true ;;
+      identity/*) go=true testbed=true ;; # the testbed imports the roster package
+      test/integration/*) testbed=true ;;
+      agent/*) agent=true ;;
+      hub/scripts/*) go=true csharp=true hub=true ;; # the tools of these three jobs
+      hub/*) hub=true ;;
+      *) all ;; # the submodule, .github and anything new
+    esac
+  done
+fi
+
+printf 'identity-go=%s\nidentity-csharp=%s\nidentity-swift=%s\nclient-swift=%s\nagent=%s\nhub=%s\ntestbed-vet=%s\n' \
+  "$go" "$csharp" "$swift" "$client" "$agent" "$hub" "$testbed"

@@ -1,0 +1,41 @@
+{
+  "server_name": "hub-one",
+  "listen": "127.0.0.1:4223",
+  "monitor": "127.0.0.1:8223",
+  "leaf_listen": "0.0.0.0:7422",
+  "leaf_advertise": "hub-1.example.test:7422",
+  "websocket": {
+    "listen": "0.0.0.0:8443",
+    "advertise": "hub-1.example.test:8443"
+  },
+  "tls": {
+    "cert": "/etc/thalmesh/hub.crt",
+    "key": "/etc/thalmesh/hub.key"
+  },
+  "store_dir": "/var/lib/thalmesh/hub",
+  "limits": {
+    "max_file": "20G",
+    "max_memory": "256M"
+  },
+  "system_user": "UB3EJLMVOOKOFF6OPATJTHLKS6MGRHRYI62CPYNMXDSWA627GIGBNVOL",
+  "scopes": [
+    {
+      "scope": "scope-a",
+      "node": "node-a",
+      "service_user": "UDFKQKZ6NF3X42D4SEGLDQL3J6GRCSAUCEDT5HT6THAR77UBKKNAWWMS",
+      "limits": {
+        "max_file": "10G",
+        "max_memory": "128M",
+        "max_streams": 32,
+        "max_consumers": 512
+      },
+      "state_user": "UBW5NIF3LNXNB6BPDWH3HE5FVO6UJEES7KNWYUT5VCAS3SIPLSMWWPH5"
+    },
+    {
+      "scope": "scope-b",
+      "node": "node-a",
+      "service_user": "UBGZMKZY5G3TY3ZE27OLRUINZI6NKAGRQXPBQPRPVMXIJ6YUM6LJ6D7J",
+      "state_user": "UDKVAIFQVL3T2HHMBACAK7QBR3E7WBH7RCHJCIXE6P2PPBVWDHKJOVEZ"
+    }
+  ]
+}

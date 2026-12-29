@@ -1,0 +1,137 @@
+import Foundation
+
+/// An `OutboxStore` in its own SQLite file (`outbox.sqlite`, next to the inbox's): WAL, `synchronous=FULL` and
+/// full fsyncs, so a filed entry is on disk when `put` returns and survives a kill. One connection, owned by
+/// this actor; every call is one atomic statement or transaction.
+///
+/// It has its own file, not tables in the inbox's, so the two stores recover independently: a damaged inbox
+/// file costs dedup state, a damaged outbox file costs unsent messages, and neither should drag the other
+/// along; the schema steps and `user_version` of each stay separate too.
+///
+/// The plain `init(url:)` fails on a damaged file. `openRecovering(url:clock:)` moves a damaged file aside
+/// and starts fresh.
+public actor SQLiteOutboxStore: OutboxStore {
+    let db: SQLiteDatabase
+
+    /// The file a damaged database was moved to when this store started fresh; nil when none was.
+    public nonisolated let recoveredFrom: URL?
+
+    /// Step `v` upgrades a database at `user_version` v to v + 1. Never edit a released step; add one.
+    static let steps: [String] = [
+        """
+        CREATE TABLE outbox(
+            scope TEXT NOT NULL, envelope_id BLOB NOT NULL,
+            node TEXT NOT NULL, subject TEXT NOT NULL, payload BLOB NOT NULL,
+            deadline INTEGER NOT NULL, once INTEGER NOT NULL,
+            last_sent INTEGER NOT NULL, attempts INTEGER NOT NULL, interval INTEGER NOT NULL,
+            PRIMARY KEY(scope, envelope_id)) WITHOUT ROWID;
+        CREATE INDEX outbox_due ON outbox(scope, last_sent, envelope_id);
+        CREATE TABLE seqs(
+            scope TEXT NOT NULL, lane TEXT NOT NULL, last_seq INTEGER NOT NULL,
+            PRIMARY KEY(scope, lane)) WITHOUT ROWID;
+        """
+    ]
+
+    /// Opens the database at `url`, creating it and its schema when it is new.
+    /// - Throws: for a damaged file, a database from a newer version of this library, or an I/O failure.
+    public init(url: URL) throws {
+        try self.init(url: url, recoveredFrom: nil)
+    }
+
+    init(url: URL, recoveredFrom: URL?) throws {
+        let db = try SQLiteDatabase(path: url.path)
+        do {
+            try SQLiteSchema.configure(db, steps: Self.steps)
+        } catch {
+            db.close()  // release the file now, so recovery can move it aside
+            throw error
+        }
+        self.db = db
+        self.recoveredFrom = recoveredFrom
+    }
+
+    /// Closes the database. Safe to call again; every later call on the store throws.
+    public func close() {
+        db.close()
+    }
+
+    public func put(_ entry: OutboxEntry) throws {
+        try db.run(
+            """
+            INSERT OR REPLACE INTO outbox(
+                scope, envelope_id, node, subject, payload, deadline, once, last_sent, attempts, interval)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                .text(entry.scope), .blob(entry.envelopeID), .text(entry.node), .text(entry.subject),
+                .blob(entry.payload), .int(entry.deadline), .int(entry.once ? 1 : 0), .int(entry.lastSent),
+                .int(Int64(entry.attempts)), .int(entry.interval),
+            ])
+    }
+
+    public func entry(scope: String, envelopeID: Data) throws -> OutboxEntry? {
+        try Self.find(db, scope: scope, envelopeID: envelopeID)
+    }
+
+    public func markSent(
+        scope: String, envelopeID: Data, lastSent: Int64, schedule: OutboxSchedule, attemptsDelta: Int
+    ) throws -> Bool {
+        try db.transaction {
+            guard let current = try Self.find(db, scope: scope, envelopeID: envelopeID) else {
+                return false
+            }
+            let next = current.marked(lastSent: lastSent, schedule: schedule, attemptsDelta: attemptsDelta)
+            try db.run(
+                "UPDATE outbox SET last_sent = ?, attempts = ?, interval = ? WHERE scope = ? AND envelope_id = ?",
+                [
+                    .int(next.lastSent), .int(Int64(next.attempts)), .int(next.interval), .text(scope),
+                    .blob(envelopeID),
+                ])
+            return true
+        }
+    }
+
+    public func remove(scope: String, envelopeID: Data) throws -> OutboxEntry? {
+        try db.transaction {
+            guard let current = try Self.find(db, scope: scope, envelopeID: envelopeID) else {
+                return nil
+            }
+            try db.run("DELETE FROM outbox WHERE scope = ? AND envelope_id = ?", [.text(scope), .blob(envelopeID)])
+            return current
+        }
+    }
+
+    public func entries(scope: String) throws -> [OutboxEntry] {
+        try db.query(
+            "SELECT \(Self.columns) FROM outbox WHERE scope = ? ORDER BY last_sent, envelope_id", [.text(scope)],
+            Self.entry(from:))
+    }
+
+    public func nextSeq(scope: String, lane: String) throws -> UInt64 {
+        try db.transaction {
+            let last = try db.query(
+                "SELECT last_seq FROM seqs WHERE scope = ? AND lane = ?", [.text(scope), .text(lane)]
+            ) { $0.seq(0) }.first ?? 0
+            try db.run(
+                "INSERT OR REPLACE INTO seqs(scope, lane, last_seq) VALUES(?, ?, ?)",
+                [.text(scope), .text(lane), .seq(last + 1)])
+            return last + 1
+        }
+    }
+
+    private static let columns = "scope, envelope_id, node, subject, payload, deadline, once, last_sent, attempts, interval"
+
+    private static func find(_ db: SQLiteDatabase, scope: String, envelopeID: Data) throws -> OutboxEntry? {
+        try db.query(
+            "SELECT \(columns) FROM outbox WHERE scope = ? AND envelope_id = ?", [.text(scope), .blob(envelopeID)],
+            entry(from:)
+        ).first
+    }
+
+    private static func entry(from row: SQLiteStatement) -> OutboxEntry {
+        OutboxEntry(
+            scope: row.text(0), envelopeID: row.blob(1), node: row.text(2), subject: row.text(3),
+            payload: row.blob(4), deadline: row.int(5), once: row.int(6) != 0, lastSent: row.int(7),
+            attempts: Int(row.int(8)), interval: row.int(9))
+    }
+}

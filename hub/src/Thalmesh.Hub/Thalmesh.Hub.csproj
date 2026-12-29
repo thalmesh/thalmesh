@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>thalmesh-hub</AssemblyName>
+    <RootNamespace>Thalmesh.Hub.Cli</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Thalmesh.Hub.Core/Thalmesh.Hub.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,209 @@
+using Thalmesh.Messaging;
+using Thalmesh.Messaging.Rules;
+using Thalmesh.Messaging.V1;
+
+namespace Thalmesh.Agent.Receive;
+
+/// <summary>Lane order, delivery to LOCAL_IN, restart recovery and the periodic tick of <see cref="MailReceiver"/>.</summary>
+public sealed partial class MailReceiver
+{
+    private readonly Dictionary<string, LaneState> laneStates = new(StringComparer.Ordinal);
+    private readonly HashSet<string> unorderedRetry = new(StringComparer.Ordinal);
+    private bool loaded;
+
+    /// <summary>
+    /// Run about once a second: releases what a gap held back once its wait is over (skipping the missing seqs),
+    /// delivers every lane from its head, retries unordered deliveries LOCAL_IN refused, and sends due acks.
+    /// </summary>
+    public async Task TickAsync(CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            await LoadAsync(ct);
+            var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            foreach (var lane in laneStates.Values)
+            {
+                if (lane.Waiting.Count > 0)
+                {
+                    lane.Release(lane.Tracker.Tick(now));
+                }
+
+                await DrainAsync(lane, ct);
+            }
+
+            foreach (var key in unorderedRetry.ToList())
+            {
+                await DeliverUnorderedAsync(key, ct);
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        await acks.FlushAsync(ct: ct);
+    }
+
+    /// <summary>Sends every queued e2e ack now; the puller calls it before it acks the mailbox messages.</summary>
+    public Task FlushAcksAsync(CancellationToken ct = default) => acks.FlushAsync(force: true, ct);
+
+    private async Task<LaneState> LaneAsync(string scope, string node, string lane, CancellationToken ct)
+    {
+        var key = LaneStore.Key(scope, node, lane);
+        if (!laneStates.TryGetValue(key, out var state))
+        {
+            state = new LaneState(scope, node, lane, (await lanes.GetAsync(key, ct)).Floor);
+            laneStates[key] = state;
+        }
+
+        return state;
+    }
+
+    private async Task PlaceAsync(LaneState? lane, string key, InboxRecord record, long arrivedMs, CancellationToken ct)
+    {
+        if (lane is null)
+        {
+            await DeliverUnorderedAsync(key, ct);
+            return;
+        }
+
+        lane.Waiting[record.Seq] = key;
+        lane.Release(lane.Tracker.Offer(record.Seq, record.DeadlineMs, arrivedMs));
+        await DrainAsync(lane, ct);
+    }
+
+    // Delivers a lane strictly from its head and stops at the first refusal. Per step: publish to LOCAL_IN, then save
+    // the floor, then mark the INBOX record delivered; a crash between any two is repaired by LoadAsync.
+    private async Task DrainAsync(LaneState lane, CancellationToken ct)
+    {
+        while (lane.Ready.TryPeek(out var step))
+        {
+            if (step.Skip is { } skip)
+            {
+                await lanes.SaveAsync(lane.Key, skip.To, [skip], ct);
+                Counters.Skipped += (long)(skip.To - skip.From + 1);
+                lane.Ready.Dequeue();
+                continue;
+            }
+
+            var record = await inbox.GetAsync(step.Key!, ct);
+            if (record is { Delivered: false } && !await DeliverOneAsync(step.Key!, record, ct))
+            {
+                return;
+            }
+
+            await lanes.SaveAsync(lane.Key, step.Seq, [], ct);
+            if (record is { Delivered: false })
+            {
+                await inbox.MarkDeliveredAsync(step.Key!, record, ct);
+            }
+
+            lane.Ready.Dequeue();
+        }
+    }
+
+    private async Task DeliverUnorderedAsync(string key, CancellationToken ct)
+    {
+        var record = await inbox.GetAsync(key, ct);
+        if (record is { Delivered: false } && !await DeliverOneAsync(key, record, ct))
+        {
+            unorderedRetry.Add(key);
+            return;
+        }
+
+        if (record is { Delivered: false })
+        {
+            await inbox.MarkDeliveredAsync(key, record, ct);
+        }
+
+        unorderedRetry.Remove(key);
+    }
+
+    // Hands one filed Body to LOCAL_IN. Returns true when it is settled: delivered, or not to be delivered because it
+    // expired meanwhile, its sender was revoked since (contracts 1.8), or its kind is unknown here (rule 10).
+    private async Task<bool> DeliverOneAsync(string key, InboxRecord record, CancellationToken ct)
+    {
+        var parts = key.Split('.');
+        var body = Body.Parser.ParseFrom(record.Body);
+        if (clock.GetUtcNow().ToUnixTimeMilliseconds() > record.DeadlineMs + ReceiverRules.SkewMs)
+        {
+            Counters.Drop("expired before delivery");
+            return true;
+        }
+
+        if (rosters.For(parts[0])?.Node(parts[1]) is null)
+        {
+            Counters.Drop("sender revoked before delivery");
+            return true;
+        }
+
+        if (!KnownKind(body))
+        {
+            Counters.UnknownKinds++;
+            return true;
+        }
+
+        if (!await delivery.DeliverAsync(parts[0], record.Kind, parts[1], parts[2], record.Body, ct))
+        {
+            return false;
+        }
+
+        Counters.Delivered++;
+        return true;
+    }
+
+    private static bool KnownKind(Body body)
+    {
+        try
+        {
+            return Kinds.Parse(body.Kind, body.Payload) is not null;
+        }
+        catch (Google.Protobuf.InvalidProtocolBufferException)
+        {
+            return false;
+        }
+    }
+
+    // After a restart: filed but undelivered Bodies at or below a lane's saved floor were released before the crash
+    // and go to the head of the lane, in seq order; the others go back into the tracker, whose result is applied.
+    // Recovery counts as done only when it completed, so a storage error retries it on the next call.
+    private async Task LoadAsync(CancellationToken ct)
+    {
+        if (loaded)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var (key, record) in (await inbox.UndeliveredAsync(ct)).OrderBy(r => r.Record.Seq))
+            {
+                var parts = key.Split('.');
+                if (parts.Length != 3 || record.Seq == 0)
+                {
+                    unorderedRetry.Add(key);
+                    continue;
+                }
+
+                var lane = await LaneAsync(parts[0], parts[1], record.Lane, ct);
+                if (record.Seq <= lane.Tracker.Floor)
+                {
+                    lane.Ready.Enqueue(new ReadyStep(record.Seq, key, null));
+                    continue;
+                }
+
+                lane.Waiting[record.Seq] = key;
+                lane.Release(lane.Tracker.Offer(record.Seq, record.DeadlineMs, record.FiledAtMs));
+            }
+        }
+        catch
+        {
+            laneStates.Clear();
+            unorderedRetry.Clear();
+            throw;
+        }
+
+        loaded = true;
+    }
+}

@@ -1,0 +1,44 @@
+package main
+
+import (
+	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/thalmesh/thalmesh/identity/idkey"
+	"github.com/thalmesh/thalmesh/identity/roster"
+	"github.com/thalmesh/thalmesh/identity/rosterdir"
+)
+
+// canonicalKey is the directory key of a record (contracts 1.5), for the
+// types a pull stores: epoch key records are not among them.
+func canonicalKey(sr *thalmeshv1.SignedRecord) (string, bool) {
+	signer, ok := idkey.KeyIDFromBytes(sr.GetSignature().GetKeyId())
+	if !ok {
+		return "", false
+	}
+	switch sr.GetType() {
+	case thalmeshv1.RecordType_RECORD_TYPE_SCOPE:
+		return rosterdir.ScopeKey(), true
+	case thalmeshv1.RecordType_RECORD_TYPE_ADMIN:
+		var a thalmeshv1.AdminRecord
+		id, ok := recordKeyID(sr, &a, a.GetKeyId)
+		return rosterdir.AdminKey(id), ok
+	case thalmeshv1.RecordType_RECORD_TYPE_NODE:
+		var n thalmeshv1.NodeRecord
+		err := proto.Unmarshal(sr.GetRecord(), &n)
+		return rosterdir.NodeKey(n.GetNodeId()), err == nil && roster.ValidNodeID(n.GetNodeId())
+	case thalmeshv1.RecordType_RECORD_TYPE_REVOCATION:
+		var rv thalmeshv1.RevocationRecord
+		id, ok := recordKeyID(sr, &rv, rv.GetKeyId)
+		return rosterdir.RevokedKey(id, signer, sr.GetRecord()), ok
+	}
+	return "", false
+}
+
+// recordKeyID decodes sr into m and reads its key_id field.
+func recordKeyID(sr *thalmeshv1.SignedRecord, m proto.Message, keyID func() []byte) (idkey.KeyID, bool) {
+	if proto.Unmarshal(sr.GetRecord(), m) != nil {
+		return idkey.KeyID{}, false
+	}
+	return idkey.KeyIDFromBytes(keyID())
+}

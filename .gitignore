@@ -1,0 +1,10 @@
+.tools/
+.build/
+.swiftpm/
+bin/
+obj/
+*.swp
+.DS_Store
+
+# the thalmesh-id binary from go build in its folder
+/identity/cmd/thalmesh-id/thalmesh-id

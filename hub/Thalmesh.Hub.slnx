@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Thalmesh.Hub.Core/Thalmesh.Hub.Core.csproj" />
+    <Project Path="src/Thalmesh.Hub/Thalmesh.Hub.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Thalmesh.Hub.Tests/Thalmesh.Hub.Tests.csproj" />
+  </Folder>
+</Solution>

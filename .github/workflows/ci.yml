@@ -1,0 +1,234 @@
+# Tests every component on GitHub-hosted runners: Linux (ubuntu-latest) for Go and C#, macOS (macos-latest) for Swift.
+# A pull request tests only the components whose paths changed (.github/scripts/changed.sh); a push to main and a manual
+# run test everything. The check to require is "gate". Details: docs/ci.md.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run; each push to main runs to the end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      identity-go: ${{ steps.changed.outputs.identity-go }}
+      identity-csharp: ${{ steps.changed.outputs.identity-csharp }}
+      identity-swift: ${{ steps.changed.outputs.identity-swift }}
+      client-swift: ${{ steps.changed.outputs.client-swift }}
+      agent: ${{ steps.changed.outputs.agent }}
+      hub: ${{ steps.changed.outputs.hub }}
+      testbed-vet: ${{ steps.changed.outputs.testbed-vet }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: what changed
+        id: changed
+        shell: bash
+        # A pull request is tested as its merge commit, so its first parent is the base.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/paths"
+            .github/scripts/changed.sh < "$RUNNER_TEMP/paths" | tee -a "$GITHUB_OUTPUT"
+          else
+            .github/scripts/changed.sh all | tee -a "$GITHUB_OUTPUT"
+          fi
+      - name: Swift messaging pin
+        # Reads the submodule's commit from the tree; it does not fetch the submodule.
+        run: scripts/check-swift-messaging-pin.sh
+
+  identity-go:
+    needs: changes
+    if: needs.changes.outputs.identity-go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: cache tool downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/dl
+          key: tools-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/fetch-go.sh', 'hub/scripts/fetch-tools.sh') }}
+      - name: go toolchain
+        run: .github/scripts/fetch-go.sh identity/go.mod
+      - name: nats-server
+        run: hub/scripts/fetch-tools.sh nats
+      - name: go vet
+        working-directory: identity
+        run: go vet ./...
+      - name: go test
+        working-directory: identity
+        run: ../.github/scripts/go-test.sh
+
+  identity-csharp:
+    needs: changes
+    if: needs.changes.outputs.identity-csharp == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: cache tool downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/dl
+          key: tools-dotnet-hub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('hub/scripts/fetch-tools.sh') }}
+      - name: cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/nuget-packages
+          key: nuget-identity-csharp-${{ runner.os }}-${{ hashFiles('identity/csharp/**/packages.lock.json') }}
+      - name: .NET SDK and nats-server
+        run: hub/scripts/fetch-tools.sh
+      - name: test
+        run: .github/scripts/dotnet-test.sh hub/scripts/dotnet.sh identity/csharp/tests/Thalmesh.Identity.Tests
+
+  agent:
+    needs: changes
+    if: needs.changes.outputs.agent == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: cache tool downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/dl
+          key: tools-dotnet-agent-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('agent/scripts/fetch-tools.sh') }}
+      - name: cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/nuget-packages
+          key: nuget-agent-${{ runner.os }}-${{ hashFiles('agent/**/packages.lock.json', 'identity/csharp/**/packages.lock.json') }}
+      - name: .NET SDK and nats-server
+        run: agent/scripts/fetch-tools.sh
+      - name: test
+        run: .github/scripts/dotnet-test.sh agent/scripts/dotnet.sh agent/tests/Thalmesh.Agent.Tests
+
+  hub:
+    needs: changes
+    if: needs.changes.outputs.hub == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: cache tool downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/dl
+          key: tools-dotnet-hub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('hub/scripts/fetch-tools.sh') }}
+      - name: cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/nuget-packages
+          key: nuget-hub-${{ runner.os }}-${{ hashFiles('hub/**/packages.lock.json', 'identity/csharp/**/packages.lock.json') }}
+      - name: .NET SDK and nats-server
+        run: hub/scripts/fetch-tools.sh
+      - name: test
+        run: .github/scripts/dotnet-test.sh hub/scripts/dotnet.sh hub/tests/Thalmesh.Hub.Tests
+
+  # The integration testbed (test/integration) has its own module and runs by hand (scripts/integration.sh). This keeps it
+  # compiling: it needs neither the host client nor Swift.
+  testbed-vet:
+    needs: changes
+    if: needs.changes.outputs.testbed-vet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: cache tool downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/dl
+          key: tools-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/fetch-go.sh', 'hub/scripts/fetch-tools.sh') }}
+      - name: go toolchain
+        run: .github/scripts/fetch-go.sh test/integration/go.mod
+      - name: go vet
+        working-directory: test/integration
+        run: go vet ./...
+
+  # macOS for CryptoKit.
+  identity-swift:
+    needs: changes
+    if: needs.changes.outputs.identity-swift == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: swift test
+        run: swift test --filter ThalmeshIdentityTests
+
+  # macOS: the root package targets macOS 14 / iOS 17, like the identity library.
+  client-swift:
+    needs: changes
+    if: needs.changes.outputs.client-swift == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: nats-server
+        run: client/swift/scripts/fetch-nats-server.sh
+      - name: swift test
+        env:
+          THALMESH_REQUIRE_NATS: "1"
+        run: swift test --filter ThalmeshClientTests
+
+  gate:
+    needs: [changes, identity-go, identity-csharp, identity-swift, client-swift, agent, hub, testbed-vet]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: every needed job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: .github/scripts/gate.sh

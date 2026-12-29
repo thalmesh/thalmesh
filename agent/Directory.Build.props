@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Lock files are enforced. To change a dependency, restore with -p:RestoreLockedMode=false and force-evaluate. -->
+    <RestoreLockedMode>true</RestoreLockedMode>
+    <!-- Every runtime the agent is published for, so a plain locked restore and a publish agree on the lock files. -->
+    <RuntimeIdentifiers>osx-arm64;osx-x64;linux-x64;linux-arm64;win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+</Project>
