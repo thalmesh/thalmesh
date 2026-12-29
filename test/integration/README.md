@@ -10,7 +10,8 @@ and proves the whole path, from one node's local client to another node's local 
   (`thalmesh-agent`), which also runs the fail-back to the preferred hub;
 - the **host client's Go bus** (a thalmesh Bus package in a Go host client) as each node's local client, driven by a small
   driver;
-- the **app client** (`ThalmeshClient`, Swift) as an app node on WebSocket, driven by a small macOS driver.
+- this repository's **app client** (`ThalmeshClient`, Swift, `client/swift`) as an app node on WebSocket, driven by a
+  small macOS driver.
 
 The scope is set up in an operator's order with `thalmesh-id`: root and admin keys, `roster init`, pairing of the hubs,
 start of the hubs, then pairing of the nodes and the app. Hubs speak TLS under a CA made per run.
@@ -20,12 +21,11 @@ start of the hubs, then pairing of the nodes and the app. Hubs speak TLS under a
 ```sh
 export HOST_CLIENT_REPO=<path to a git clone of the Go host client>
 export HOST_CLIENT_BUS_REF=<commit> HOST_CLIENT_BUS_PKG=<package path of the thalmesh Bus in that module>
-export HOST_CLIENT_APP_REF=<commit> HOST_CLIENT_APP_PATH=<folder of the Swift app client package in that repository>
 scripts/integration.sh
 scripts/integration.sh -run Revoked                          # one scenario; any go test flags pass through
 IT_LONG=1 scripts/integration.sh -run Expires -timeout 30m   # the hub lease's expiry: about 14 minutes
 IT_KEEP=1 scripts/integration.sh                             # a failed test keeps its run folder
-IT_SKIP_APP=1 scripts/integration.sh                         # no app driver; HOST_CLIENT_APP_* are not needed
+IT_SKIP_APP=1 scripts/integration.sh                         # no app driver
 ```
 
 | Variable | What it names |
@@ -33,8 +33,6 @@ IT_SKIP_APP=1 scripts/integration.sh                         # no app driver; HO
 | `HOST_CLIENT_REPO` | a git clone of the Go host client: the program on each node that uses the mesh through its node server |
 | `HOST_CLIENT_BUS_REF` | the commit to build the bus driver from |
 | `HOST_CLIENT_BUS_PKG` | the import path of the client's thalmesh Bus inside its module, e.g. `internal/bus/thalmesh` |
-| `HOST_CLIENT_APP_REF` | the commit to take the Swift app client from |
-| `HOST_CLIENT_APP_PATH` | the folder of the app client's Swift package in that repository (holds its `Package.swift`) |
 
 There are no defaults: the script says which one is missing.
 
@@ -49,8 +47,8 @@ starts gets `HOME=<run folder>/home`, so none of them can read or write the real
 The script:
 1. fetches the official .NET SDK and nats-server into `.tools/`, each checked by SHA-256;
 2. builds the hub service, the node agent and `thalmesh-id`;
-3. exports the host client at the given commits into `.tools/` and builds the bus driver and the app driver there.
-   The host client's repository is not changed;
+3. exports the host client at the given commit into `.tools/` and builds the bus driver there (the host client's
+   repository is not changed), and builds the app driver against this repository's `client/swift`;
 4. runs the scenarios.
 
 Everything listens on 127.0.0.1 only. Every process is stopped when its test ends. The script also kills anything
@@ -77,7 +75,7 @@ Every scenario is a Go test. A failure fails the test loudly and prints the tail
 | `TestWithheldRevocationCutsNothingOff` | `IT_LONG=1` only. The control: B's revocation is signed but put on no hub. For 90 seconds B's leaf link stays on h1, and both hubs keep B's consumer and h1 B's queued note. |
 | `TestHubLeaseIsHeldAndRenewed` | With a node agent on each hub host, the preferred hub holds the hub role at epoch 1 on both hubs, signed by its agent, and renews it at the next look: same holder and epoch, later renewal time. |
 | `TestHubLeaseExpiresAndTheOtherHubTakesOver` | `IT_LONG=1` only. The holder's host dies; after ten minutes without renewal the other hub takes the role with epoch 2. Fixed in [thalmesh#59](https://github.com/thalmesh/thalmesh/issues/59): before that the other hub never took the role. |
-| `TestAppOnWebSocketReceivesItsMailboxAndAcks` | A note from node A's host client to the app's mailbox. The app client connects to the hub over WebSocket with its nkey, pulls `mb-<mailbox>`, opens the note with its codec and seals the e2e ack back to A. A's agent reports `ACKED`, and the app's hub consumer has nothing pending. |
+| `TestAppOnWebSocketReceivesItsMailboxAndAcks` | A note from node A's host client to the app's mailbox. The app client connects to the hub over WebSocket with its nkey, pulls `mb-<mailbox>`, pulls the roster from the hub and verifies it under the pinned scope root, opens the note with its epoch key and seals the e2e ack back to A. A's agent reports `ACKED`, and the app's hub consumer has nothing pending. |
 
 ### Status on 2026-12-27
 
@@ -91,13 +89,15 @@ it through the system account, and the revocation scenario fails without that.
 | hub service, node agent, `thalmesh-id` | this repository |
 | thalmesh-messaging | the submodule |
 | host client Go bus | the host client at `HOST_CLIENT_BUS_REF` |
-| app client | the host client at `HOST_CLIENT_APP_REF`, folder `HOST_CLIENT_APP_PATH`. If its `StaticRoster` has no public initialiser, the run script applies `appdriver/patches/staticroster-public-init.patch` to its export |
+| app client | this repository, `client/swift` (product `ThalmeshClient` of the root `Package.swift`, which the driver depends on by path) |
 
 ### CI needs of the app driver
 
-- The Swift package pins `thalmesh-messaging` by commit over https (`appdriver/Package.swift`, `Package.resolved`);
-  it must be the commit the app client requires. thalmesh-messaging is public, so fetching it needs no key.
-- A CI run that builds the drivers needs read access to the host client's repository for `HOST_CLIENT_REPO`.
+- The Swift package depends on the root package by path, so `thalmesh-messaging` comes at the commit the root
+  `Package.swift` pins (see `appdriver/Package.resolved`). thalmesh-messaging is public, so fetching it needs no key.
+  The checkout folder must not be named `appdriver`: SwiftPM names a path dependency after its folder.
+- A CI run that builds the bus driver needs read access to the host client's repository for `HOST_CLIENT_REPO`; the
+  app driver needs nothing from outside this repository.
 - CI runs only `go vet` of this module (job `testbed-vet`); the scenarios run by hand.
 
 ## What is stubbed, and whose it is
@@ -107,7 +107,7 @@ it through the system account, and the revocation scenario fails without that.
 | Putting signed records on the hubs, as the admin through `roster.put` | `testbed/hubapi.go` | `thalmesh-id` |
 | The roster snapshot for a hub's first config, and the bootstrap records (scope, admin, hubs), from the roster folder | `testbed/records.go` | `thalmesh-id` or the hub CLI |
 | The scope entry in the agent's config, with the CA file: the scope file that pairing writes has no CA, and the agent then trusts only the system's | `testbed/nodes.go` | the agent and `thalmesh-id` |
-| The app's roster (a static list from the hub's verified roster), its epoch record and its `InterimSealCodec` | `testbed/app.go`, `appdriver/` | the app client |
+| The app's keys and NATS seed, read from its state folder and handed to the driver in `app.json` with the scope's pinned root key (the app client has no key store or pairing yet) | `testbed/app.go`, `appdriver/` | the app client |
 
 Not covered yet:
 - fail-back of the hub role to the preferred hub after it returns;

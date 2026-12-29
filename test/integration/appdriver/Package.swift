@@ -5,18 +5,15 @@ let package = Package(
     name: "appdriver",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(path: "../../../.tools/thalmesh-client"), // the app client export (scripts/integration.sh)
-        .package(
-            url: "https://github.com/thalmesh/thalmesh-messaging.git",
-            revision: "55041e24f2c6206b9accb1e662d9c0445f01108c"
-        ),
+        // The in-repo client; it brings thalmesh-messaging at the revision the root Package.swift pins.
+        .package(name: "thalmesh", path: "../../.."),
     ],
     targets: [
         .executableTarget(
             name: "appdriver",
             dependencies: [
-                .product(name: "ThalmeshClient", package: "thalmesh-client"),
-                .product(name: "ThalmeshMessaging", package: "thalmesh-messaging"),
+                .product(name: "ThalmeshClient", package: "thalmesh"),
+                .product(name: "ThalmeshIdentity", package: "thalmesh"),
             ]
         )
     ],
