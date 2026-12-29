@@ -31,6 +31,12 @@ func canonicalKey(sr *thalmeshv1.SignedRecord) (string, bool) {
 		var rv thalmeshv1.RevocationRecord
 		id, ok := recordKeyID(sr, &rv, rv.GetKeyId)
 		return rosterdir.RevokedKey(id, signer, sr.GetRecord()), ok
+	case thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM:
+		var c thalmeshv1.SchedulerClaim
+		if proto.Unmarshal(sr.GetRecord(), &c) != nil || !roster.ClaimFieldsOK(&c) {
+			return "", false
+		}
+		return rosterdir.ClaimKey(c.GetHostNodeId(), signer, c.GetSchedulerRole()), true
 	}
 	return "", false
 }

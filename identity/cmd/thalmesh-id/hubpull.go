@@ -25,9 +25,10 @@ type dirError struct{ err error }
 func (e dirError) Error() string { return e.err.Error() }
 
 // pullHubs merges the records of every hub the ScopeRecord lists into the
-// directory before an admin revocation is planned (contracts 1.4): records
-// the directory lacks (another admin's revocations, the target's node
-// revocations) would otherwise lapse unseen. After each hub it evaluates
+// directory before an admin revocation is planned (contracts 1.4) or a
+// scheduler claim is written: records the directory lacks (another admin's
+// revocations, the target's node revocations, a higher claim) would otherwise
+// go unseen. After each hub it evaluates
 // again: a hub a newer ScopeRecord lists is pulled too, and the next hub's
 // URLs come from its newest NodeRecord. Each hub is pulled once per run. If a
 // hub cannot be reached the run is refused unless offline is set, which is
@@ -59,9 +60,9 @@ func pullHubs(e env, fetch hubFetcher, root roster.RootKey, d rosterdir.Dir, off
 		return nil
 	}
 	if !offline {
-		return fmt.Errorf("could not pull the roster from every hub: %s; records only those hubs hold would lapse unseen. Retry, or pass --offline-i-know to plan on what was pulled", listed(missed))
+		return fmt.Errorf("could not pull the roster from every hub: %s; records only those hubs hold would go unseen. Retry, or pass --offline-i-know to plan on what was pulled", listed(missed))
 	}
-	fmt.Fprintf(e.stdout, "WARNING: --offline-i-know: planned without the roster of %s; records only those hubs hold are not seen and may lapse\n", listed(missed))
+	fmt.Fprintf(e.stdout, "WARNING: --offline-i-know: planned without the roster of %s; records only those hubs hold are not seen\n", listed(missed))
 	return nil
 }
 

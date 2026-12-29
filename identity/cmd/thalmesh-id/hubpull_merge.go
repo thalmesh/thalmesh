@@ -91,7 +91,8 @@ func (m *merger) offer(sr *thalmeshv1.SignedRecord) error {
 // store puts a verified record under its own key when that is free or
 // holds an older record, keeps an older one out (it loses anyway), and puts
 // one that ties with the stored record under conflict.<hash> so the
-// evaluation sees both (contracts 1.5). Scope records of other versions go
+// evaluation sees both (contracts 1.5). Two claims under one key at the same
+// epoch say the same, so the stored one stays. Scope records of other versions go
 // under scope.<version>, the S4 fallback.
 func (m *merger) store(key string, sr *thalmeshv1.SignedRecord) error {
 	cur, err := m.d.Get(key)
@@ -119,6 +120,9 @@ func (m *merger) store(key string, sr *thalmeshv1.SignedRecord) error {
 	if isScope {
 		return m.putFree(scopeVersionKey(sr), sr)
 	}
+	if sr.GetType() == thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM {
+		return nil
+	}
 	return m.d.Put("conflict."+recordHash(sr), sr)
 }
 
@@ -132,8 +136,12 @@ func (m *merger) putFree(key string, sr *thalmeshv1.SignedRecord) error {
 }
 
 // order compares two records of one key by what makes one supersede the
-// other: the scope version, the admin's issued_at, the node's enrolled_at.
+// other: the scope version, the admin's issued_at, the node's enrolled_at,
+// the claim's epoch (which uses all 64 bits).
 func order(a, b *thalmeshv1.SignedRecord) int {
+	if a.GetType() == thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM {
+		return cmp.Compare(claimEpoch(a), claimEpoch(b))
+	}
 	return cmp.Compare(rank(a), rank(b))
 }
 
@@ -153,6 +161,15 @@ func rank(sr *thalmeshv1.SignedRecord) int64 {
 		return n.GetEnrolledAtUnixMs()
 	}
 	return 0
+}
+
+// claimEpoch is a claim's epoch, 0 for a record that is not a claim.
+func claimEpoch(sr *thalmeshv1.SignedRecord) uint64 {
+	var c thalmeshv1.SchedulerClaim
+	if sr.GetType() != thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM || proto.Unmarshal(sr.GetRecord(), &c) != nil {
+		return 0
+	}
+	return c.GetEpoch()
 }
 
 func scopeVersionKey(sr *thalmeshv1.SignedRecord) string {

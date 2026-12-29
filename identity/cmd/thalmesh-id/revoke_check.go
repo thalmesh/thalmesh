@@ -16,7 +16,7 @@ import (
 // nothing may drop out but the target and the nodes the operator dropped. A
 // kept node that was valid on the same key is not revived; any other one
 // must be named with --allow-revive too, since --keep-all-nodes names
-// nothing. An --allow-revive id that the plan does not revive is refused.
+// nothing. Every kept claim must count as before. An --allow-revive id that the plan does not revive is refused.
 func (p *planner) check(plan []write) error {
 	after := evaluate(p.root, p.snap, plan, p.now)
 	if after.IsAdmin(p.id) {
@@ -49,7 +49,10 @@ func (p *planner) check(plan []write) error {
 			return fmt.Errorf("--allow-revive %s: this revocation does not make %s valid again", x, x)
 		}
 	}
-	return p.checkLost(c.lost)
+	if err := p.checkLost(c.lost); err != nil {
+		return err
+	}
+	return p.checkClaims(after)
 }
 
 // checkLost refuses a plan that takes out more than the operator decided: a

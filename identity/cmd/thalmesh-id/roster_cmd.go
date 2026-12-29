@@ -21,6 +21,8 @@ func rosterCommand(e env, sub string, args []string) error {
 		return rosterSetHubs(e, args)
 	case "revoke":
 		return rosterRevoke(e, args)
+	case "claim":
+		return rosterClaim(e, args)
 	case "show":
 		return rosterShow(e, args)
 	}

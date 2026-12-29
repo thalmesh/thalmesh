@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
 	"google.golang.org/protobuf/proto"
@@ -33,7 +34,8 @@ type planner struct {
 	now      int64
 	resigner idkey.Signer
 
-	keptNodes, droppedNodes []string // the operator's node decisions
+	keptNodes, droppedNodes   []string // the operator's node decisions
+	keptClaims, droppedClaims []string // the operator's claim decisions (host node ids)
 }
 
 // revokeAdmin revokes an admin key (contracts 1.4, the revoke tool). It
@@ -46,6 +48,8 @@ type planner struct {
 //   - its revocations of non-admin keys: kept (re-issued with --resign-key)
 //     or dropped, so its revocations of honest nodes do not become permanent
 //     under an honest signer;
+//   - its scheduler claims that count: kept (re-signed with --resign-key) or
+//     dropped, so that no host changes its scheduler unseen;
 //   - when the root revokes it, its revocations of other admins, which stop
 //     counting: kept (the root re-issues them) or dropped.
 //
@@ -92,7 +96,7 @@ func planAdminRevocation(f revokeFlags, root roster.RootKey, r *roster.Roster, s
 }
 
 // plan lists the writes: kept node records, re-issued node revocations,
-// re-issued kept admin revocations, the admin's own revocation last.
+// re-issued kept admin revocations, kept claims, the admin's own revocation last.
 func (p *planner) plan() ([]write, error) {
 	if !p.byRoot && (len(p.f.keep)+len(p.f.drop) > 0 || p.f.keepAll || p.f.dropAll) {
 		return nil, errors.New("--keep/--drop decide revocations only when the root is the signer")
@@ -125,7 +129,12 @@ func (p *planner) plan() ([]write, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(plan, write{rosterdir.RevokedKey(p.id, p.signer.PublicKey().KeyID(), own.GetRecord()), own}), nil
+	last := write{rosterdir.RevokedKey(p.id, p.signer.PublicKey().KeyID(), own.GetRecord()), own}
+	cw, err := decideClaims(p, append(slices.Clone(plan), last))
+	if err != nil {
+		return nil, err
+	}
+	return append(append(plan, cw...), last), nil
 }
 
 // resign loads --resign-key once, when something is kept.

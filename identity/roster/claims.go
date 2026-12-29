@@ -46,7 +46,7 @@ func (l *loader) claimPass() {
 		switch {
 		case !isAdmin || !verifiedBy(p.sr, admin.pub):
 			l.reject(p, "C1", "not signed by a valid admin")
-		case !claimFieldsOK(c):
+		case !ClaimFieldsOK(c):
 			l.reject(p, "C2", "bad fields")
 		case !isNode:
 			l.reject(p, "C3", "%q is not a valid node", c.GetHostNodeId())
@@ -89,8 +89,8 @@ func (l *loader) resolveClaims(host string, claims []parsed) HostClaim {
 	return out
 }
 
-// claimFieldsOK checks a SchedulerClaim's own fields (rule C2).
-func claimFieldsOK(c *thalmeshv1.SchedulerClaim) bool {
+// ClaimFieldsOK checks a SchedulerClaim's own fields (rule C2).
+func ClaimFieldsOK(c *thalmeshv1.SchedulerClaim) bool {
 	return ValidNodeID(c.GetHostNodeId()) && c.GetEpoch() > 0 &&
 		(c.GetSchedulerRole() == "" || ValidRole(c.GetSchedulerRole()))
 }

@@ -26,7 +26,11 @@ const usage = `usage: thalmesh-id <command> [flags]
                 [--keep KEYID]... [--drop KEYID]... [--keep-all | --drop-all]
                 [--keep-node ID]... [--drop-node ID]... [--keep-all-nodes | --drop-all-nodes]
                 [--keep-revocation KEYID]... [--drop-revocation KEYID]... [--keep-all-revocations | --drop-all-revocations]
+                [--keep-claim HOST]... [--drop-claim HOST]... [--keep-all-claims | --drop-all-claims]
                 [--allow-revive ID]... [--nats-seed FILE] [--ca FILE] [--offline-i-know]
+  roster claim --dir D --scope S --root-pub HEX --admin-key A --host ID (--scheduler ROLE | --no-scheduler)
+                [--nats-seed FILE] [--ca FILE] [--offline-i-know]
+                                                                     says whose task orders a host takes
   roster show --dir D --scope S --root-pub HEX
   pair join --state D --scope S --node ID [--kind node|app]          step 1: prints the commitment
   pair join --state D --scope S --challenge X                        step 3: prints the request and the code

@@ -11,7 +11,8 @@ import (
 // signerKeys are the keys a pulled record may be signed with, by record
 // type: the root signs scope and admin records, the root or a root-signed
 // admin (revoked or not: what it signed still matters to the evaluation)
-// signs node records and revocations. Replies are not proof: a record that
+// signs node records and revocations, and such an admin alone signs scheduler
+// claims. Replies are not proof: a record that
 // verifies under none of them is not stored. Epoch key records are signed by
 // nodes, hubs included, and planning a revocation never reads them, so they
 // verify under no key here: a hub cannot fill the directory with its own.
@@ -47,6 +48,8 @@ func (k signerKeys) verifies(sr *thalmeshv1.SignedRecord) bool {
 		return signedBy(sr, k.root)
 	case thalmeshv1.RecordType_RECORD_TYPE_NODE, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION:
 		return signedBy(sr, k.root) || k.byAdmin(sr)
+	case thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM:
+		return k.byAdmin(sr)
 	}
 	return false
 }
@@ -60,8 +63,10 @@ func (k signerKeys) byAdmin(sr *thalmeshv1.SignedRecord) bool {
 	return ok && signedBy(sr, pub)
 }
 
+// signedBy also checks the algorithm, which the signature does not cover: a
+// record the evaluation refuses must not take the place of a good one.
 func signedBy(sr *thalmeshv1.SignedRecord, pub idkey.PublicKey) bool {
 	id, ok := idkey.KeyIDFromBytes(sr.GetSignature().GetKeyId())
-	return ok && id == pub.KeyID() &&
+	return ok && id == pub.KeyID() && sr.GetSignature().GetAlgorithm() == thalmeshv1.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_P256_SHA256 &&
 		pub.Verify(roster.RecordContext, roster.SignatureInput(sr.GetType(), sr.GetRecord()), sr.GetSignature().GetValue())
 }

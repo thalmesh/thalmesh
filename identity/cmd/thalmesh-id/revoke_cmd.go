@@ -13,11 +13,12 @@ import (
 
 type revokeFlags struct {
 	dir, scope, rootPub, signerKey, node, admin, reason, resignKey string
-	natsSeed, ca                                                   string
-	offline                                                        bool
-	keep, drop, keepNode, dropNode, keepRev, dropRev, allowRevive  multi
-	keepAll, dropAll, keepAllNodes, dropAllNodes                   bool
-	keepAllRevs, dropAllRevs                                       bool
+	pullFlags
+	keep, drop, keepNode, dropNode, keepRev, dropRev, allowRevive multi
+	keepAll, dropAll, keepAllNodes, dropAllNodes                  bool
+	keepAllRevs, dropAllRevs                                      bool
+	keepClaim, dropClaim                                          multi
+	keepAllClaims, dropAllClaims                                  bool
 }
 
 var reasons = map[string]thalmeshv1.RevocationReason{
@@ -36,9 +37,7 @@ func rosterRevoke(e env, args []string) error {
 		"signer-key": &f.signerKey, "node": &f.node, "admin": &f.admin, "resign-key": &f.resignKey} {
 		fs.StringVar(p, name, "", name)
 	}
-	fs.StringVar(&f.natsSeed, "nats-seed", "", "an admin's NATS user seed file, to pull every hub's roster before revoking an admin")
-	fs.StringVar(&f.ca, "ca", "", "the scope's pinned hub CA file; required to pull, the system trust store is never used")
-	fs.BoolVar(&f.offline, "offline-i-know", false, "plan an admin revocation without the roster of hubs that cannot be reached")
+	f.pullFlags.register(fs)
 	fs.StringVar(&f.reason, "reason", "compromised", "lost, retired or compromised")
 	fs.Var(&f.keep, "keep", "admin key id whose revocation by the revoked admin the root re-issues (repeatable)")
 	fs.Var(&f.drop, "drop", "admin key id whose revocation by the revoked admin lapses (repeatable)")
@@ -52,6 +51,10 @@ func rosterRevoke(e env, args []string) error {
 	fs.Var(&f.dropRev, "drop-revocation", "key id of a node key the revoked admin revoked whose revocation lapses (repeatable)")
 	fs.BoolVar(&f.keepAllRevs, "keep-all-revocations", false, "--keep-revocation for every node key the revoked admin revoked")
 	fs.BoolVar(&f.dropAllRevs, "drop-all-revocations", false, "--drop-revocation for every node key the revoked admin revoked")
+	fs.Var(&f.keepClaim, "keep-claim", "host node id whose scheduler claim by the revoked admin stays (re-signed with --resign-key; repeatable)")
+	fs.Var(&f.dropClaim, "drop-claim", "host node id whose scheduler claim by the revoked admin lapses (repeatable)")
+	fs.BoolVar(&f.keepAllClaims, "keep-all-claims", false, "--keep-claim for every such claim")
+	fs.BoolVar(&f.dropAllClaims, "drop-all-claims", false, "--drop-claim for every such claim")
 	fs.Var(&f.allowRevive, "allow-revive", "admin key id or node id this revocation may make valid again (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -63,7 +66,7 @@ func rosterRevoke(e env, args []string) error {
 		return errors.New("give exactly one of --node and --admin")
 	}
 	if f.node != "" && f.decides() {
-		return errors.New("--keep/--drop/--keep-node/--drop-node/--keep-revocation/--drop-revocation/--allow-revive apply to --admin only")
+		return errors.New("--keep/--drop/--keep-node/--drop-node/--keep-revocation/--drop-revocation/--keep-claim/--drop-claim/--allow-revive apply to --admin only")
 	}
 	if _, ok := reasons[f.reason]; !ok {
 		return fmt.Errorf("bad --reason %q", f.reason)
@@ -87,7 +90,7 @@ func rosterRevoke(e env, args []string) error {
 	if f.node != "" {
 		return revokeNode(e, f, r, d, signer)
 	}
-	if err := pullBeforePlanning(e, f, root, d); err != nil {
+	if err := pullBeforePlanning(e, "revoking an admin", f.pullFlags, root, d); err != nil {
 		return err
 	}
 	if err := revokeAdmin(e, f, root, d, signer); err != nil {
@@ -101,8 +104,9 @@ func rosterRevoke(e env, args []string) error {
 
 // decides reports whether any admin-only decision flag is set.
 func (f revokeFlags) decides() bool {
-	n := len(f.keep) + len(f.drop) + len(f.keepNode) + len(f.dropNode) + len(f.keepRev) + len(f.dropRev) + len(f.allowRevive)
-	return n > 0 || f.keepAll || f.dropAll || f.keepAllNodes || f.dropAllNodes || f.keepAllRevs || f.dropAllRevs
+	n := len(f.keep) + len(f.drop) + len(f.keepNode) + len(f.dropNode) + len(f.keepRev) + len(f.dropRev) + len(f.keepClaim) + len(f.dropClaim) + len(f.allowRevive)
+	return n > 0 || f.keepAll || f.dropAll || f.keepAllNodes || f.dropAllNodes || f.keepAllRevs || f.dropAllRevs ||
+		f.keepAllClaims || f.dropAllClaims
 }
 
 func revocation(f revokeFlags, signer idkey.Signer, rv *thalmeshv1.RevocationRecord, at int64) (*thalmeshv1.SignedRecord, error) {
