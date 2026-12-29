@@ -166,6 +166,7 @@ func RosterVectors() RosterFile {
 		{"only a counting root revocation frees an admin's NATS user", rootRevocationMustCount()},
 		{"one inbox namespace: mailboxes, admin key ids, peer hubs' node ids", inboxNamespace()},
 		{"scheduler claims", schedulerClaims()},
+		{"scheduler claims in any order, 64-bit epochs, a role against no role", claimOrder()},
 		{"scheduler claims of a revoked admin and a revoked host", claimsAfterRevocation()},
 	} {
 		f.Cases = append(f.Cases, buildCase(c.name, c.r))

@@ -154,8 +154,10 @@ Epoch key records:
 
 Scheduler claims (which role a host takes task orders from):
 - **C1** signed by a valid admin (A1-A3), never by the root. Revoking an
-  admin therefore invalidates its claims, and the hosts follow nobody until
-  another admin claims them again.
+  admin therefore invalidates its claims, as if they had never been written:
+  a lower claim by a valid admin counts again, and without one the host has no
+  claim. Whoever revokes an admin checks what its claims said and claims those
+  hosts again where needed.
 - **C2** `host_node_id` is a node id, `scheduler_role` is empty or a role
   token, and `epoch` is at least 1.
 - **C3** the host is a valid node (passed N1-N4).
@@ -163,8 +165,10 @@ Scheduler claims (which role a host takes task orders from):
   the highest epoch that name the same role are one claim, whoever signed
   them and whatever their `issued_at`. When they name different roles, all of
   them are C4 and the host is in **conflict**: it follows nobody until a
-  higher epoch. Load never falls back to a lower epoch, which could bring
-  back a scheduler that was replaced. Signed times take no part.
+  higher epoch. A conflict never falls back to a lower epoch, which could
+  bring back a scheduler that was replaced. Signed times take no part. The
+  epoch has no upper limit: an admin that wrote one that cannot be exceeded
+  has to be revoked.
 
 Lease records are not part of Load. `VerifyLease(record)` accepts one when
 its scope is the roster's, its holder is a valid node, it is signed by that
@@ -349,7 +353,7 @@ produces. All byte strings are lowercase hex.
 - `roster/roster.json`: Load cases, each a list of serialized
   SignedRecords and the expected verdict: rejected records with their rule,
   scope version, admins, nodes, hubs, revoked key ids, current epoch keys,
-  and lease checks. Each bad record is built to break one named rule, and
+  scheduler claims, and lease checks. Each bad record is built to break one named rule, and
   the generator checks that it does.
 - `sas/sas.json`: commitment and SAS of a fixed request and challenge; a
   reveal that does and one that does not open the commitment; a second

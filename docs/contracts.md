@@ -78,7 +78,7 @@ Verification, the same in all three languages, with shared vectors in `identity/
 - An AdminRecord is valid if signed by the root and not revoked.
 - A NodeRecord is valid if signed by a valid admin and neither its key nor its signer is revoked.
 - An EpochKeyRecord is valid if signed by the identity key of a valid NodeRecord of the same node and scope.
-- A SchedulerClaim says which one role a host takes task orders from. It is valid if signed by a valid admin for a valid node. The highest epoch per host wins; valid claims at that epoch that name different roles conflict, and the host then follows nobody until a higher epoch (never a lower one). The exact rules are C1-C4 in `identity/SPEC.md`. The hubs do not store claims yet.
+- A SchedulerClaim says which one role a host takes task orders from. It is valid if signed by a valid admin for a valid node. The highest epoch per host wins; valid claims at that epoch that name different roles conflict, and the host then follows nobody until a higher epoch (never a lower one). Claims of a revoked admin count for nothing, so a lower claim by a valid admin counts again. The exact rules are C1-C4 in `identity/SPEC.md`. The hubs do not store claims yet.
 - **Revoking an admin invalidates everything it signed.** The revoke tool re-signs the surviving NodeRecords with another admin in the same operation. Timestamps are self-asserted, so "signed before the revocation" counts for nothing.
 - **Which revocations count:**
   - A revocation signed by the root always counts.
@@ -112,6 +112,7 @@ Verification, the same in all three languages, with shared vectors in `identity/
   (*Roster).CurrentEpochKey(nodeID) (EpochKey, ok)
   (*Roster).Hubs() []NodeView // ScopeRecord order
   (*Roster).HoldersAllowed(role) []NodeView
+  (*Roster).Claim(hostNode) (HostClaim, ok) // role, epoch, conflict
   ```
 
 ### 1.6 Seal and open (closes open question 1's AAD part and question 3, padding)

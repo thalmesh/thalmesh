@@ -1,6 +1,8 @@
 package vectors
 
 import (
+	"math"
+
 	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
 
 	"github.com/thalmesh/thalmesh/identity/idkey"
@@ -30,6 +32,9 @@ func schedulerClaims() *recs {
 	// Epochs above the winners, so a rule that is not applied shows.
 	r.bad("C1", claim(root, "node-a", "dispatcher", 9, Now))
 	r.bad("C1", claim(Key("node-a"), "node-a", "dispatcher", 9, Now))
+	forged := claim(Key("stranger"), "node-a", "dispatcher", 9, Now) // names the admin's key id, signed by another key
+	forged.Signature.KeyId = keyID(admin)
+	r.bad("C1", forged)
 	r.bad("C2", claim(admin, "node-a", "Not A Role", 9, Now))
 	r.bad("C2", claim(admin, "Not A Node", "dispatcher", 9, Now))
 	r.bad("C2", claim(admin, "node-a", "dispatcher", 0, Now))
@@ -39,8 +44,23 @@ func schedulerClaims() *recs {
 	return r
 }
 
-// claimsAfterRevocation: the root revokes admin-1, so its higher claims go and
-// admin-2's stay; node-b's claim goes with the node.
+// claimOrder: the result depends on epochs only, never on the order of the
+// records. node-a's claims come with the highest first and need all 64 bits;
+// node-b has a lower claim after a conflict between a role and no role.
+func claimOrder() *recs {
+	admin := Key("admin-1")
+	r := base()
+	r.add(claim(admin, "node-a", "other-scheduler", math.MaxUint64, Now-300))
+	r.bad("C4", claim(admin, "node-a", "dispatcher", math.MaxInt64, Now-200))
+	r.bad("C4", claim(admin, "node-a", "dispatcher", 1<<32+1, Now-100))
+	r.bad("C4", claim(admin, "node-b", "", 2, Now-300))
+	r.bad("C4", claim(admin, "node-b", "dispatcher", 2, Now-200))
+	r.bad("C4", claim(admin, "node-b", "dispatcher", 1, Now-100))
+	return r
+}
+
+// claimsAfterRevocation: the root revokes admin-1, so its higher claim
+// goes and admin-2's lower one counts again; node-b's claim goes with the node.
 func claimsAfterRevocation() *recs {
 	root, admin, admin2 := Key("root"), Key("admin-1"), Key("admin-2")
 	r := base()
