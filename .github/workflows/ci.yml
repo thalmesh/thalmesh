@@ -1,4 +1,4 @@
-# Tests every component on GitHub-hosted runners: Linux (ubuntu-latest) for Go and C#, macOS (macos-latest) for Swift.
+# Tests every component on GitHub-hosted runners: Linux (ubuntu-latest) for Go and C#, macOS (macos-15-intel) for Swift: the arm64 macOS runners often never pick up a job.
 # A pull request tests only the components whose paths changed (.github/scripts/changed.sh); a push to main and a manual
 # run test everything. The check to require is "gate". Details: docs/ci.md.
 name: ci
@@ -187,7 +187,7 @@ jobs:
   identity-swift:
     needs: changes
     if: needs.changes.outputs.identity-swift == 'true'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,7 +203,7 @@ jobs:
   client-swift:
     needs: changes
     if: needs.changes.outputs.client-swift == 'true'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
