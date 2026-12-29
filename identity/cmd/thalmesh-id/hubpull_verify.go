@@ -16,13 +16,18 @@ import (
 // verifies under none of them is not stored. Epoch key records are signed by
 // nodes, hubs included, and planning a revocation never reads them, so they
 // verify under no key here: a hub cannot fill the directory with its own.
+//
+// verifies also checks what evaluation checks first (R1): the scope and the
+// signature algorithm, which no signature covers. A record that evaluation
+// refuses must not take the place of a good one.
 type signerKeys struct {
+	scope  string
 	root   idkey.PublicKey
 	admins map[idkey.KeyID]idkey.PublicKey
 }
 
 func verifier(root roster.RootKey, recs []*thalmeshv1.SignedRecord) signerKeys {
-	k := signerKeys{root: root.PublicKey, admins: map[idkey.KeyID]idkey.PublicKey{}}
+	k := signerKeys{scope: root.Scope, root: root.PublicKey, admins: map[idkey.KeyID]idkey.PublicKey{}}
 	for _, sr := range recs {
 		if k.verifies(sr) {
 			k.learn(sr)
@@ -43,6 +48,9 @@ func (k signerKeys) learn(sr *thalmeshv1.SignedRecord) {
 }
 
 func (k signerKeys) verifies(sr *thalmeshv1.SignedRecord) bool {
+	if scope, ok := recordScope(sr); !ok || scope != k.scope {
+		return false // an admin key may be in use in another scope too
+	}
 	switch sr.GetType() {
 	case thalmeshv1.RecordType_RECORD_TYPE_SCOPE, thalmeshv1.RecordType_RECORD_TYPE_ADMIN:
 		return signedBy(sr, k.root)
@@ -63,8 +71,6 @@ func (k signerKeys) byAdmin(sr *thalmeshv1.SignedRecord) bool {
 	return ok && signedBy(sr, pub)
 }
 
-// signedBy also checks the algorithm, which the signature does not cover: a
-// record the evaluation refuses must not take the place of a good one.
 func signedBy(sr *thalmeshv1.SignedRecord, pub idkey.PublicKey) bool {
 	id, ok := idkey.KeyIDFromBytes(sr.GetSignature().GetKeyId())
 	return ok && id == pub.KeyID() && sr.GetSignature().GetAlgorithm() == thalmeshv1.SignatureAlgorithm_SIGNATURE_ALGORITHM_ECDSA_P256_SHA256 &&

@@ -61,8 +61,12 @@ func (d decision) split(all []string, what string) (kept, dropped []string, err 
 		}
 	}
 	if len(undecided) > 0 {
-		return nil, nil, fmt.Errorf("the revoked admin %s; say for each --%s <id> or --%s <id> (or --%s / --%s): %s",
-			what, d.keepFlag, d.dropFlag, d.keepAllFlag, d.dropAllFlag, listed(undecided))
+		all := "--" + d.dropAllFlag
+		if d.keepAllFlag != "" {
+			all = "--" + d.keepAllFlag + " / " + all
+		}
+		return nil, nil, fmt.Errorf("the revoked admin %s; say for each --%s <id> or --%s <id> (or %s): %s",
+			what, d.keepFlag, d.dropFlag, all, listed(undecided))
 	}
 	return kept, dropped, nil
 }

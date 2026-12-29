@@ -17,6 +17,7 @@ import (
 
 const (
 	maxRecordBytes = 8 << 10 // the largest record a hub stores (contracts 1.5)
+	maxClaimBytes  = 1 << 10 // the largest claim a hub stores (contracts 3.3)
 	maxPending     = 1 << 16 // records of one hub that do not verify (yet)
 )
 
@@ -27,7 +28,7 @@ const (
 type merger struct {
 	d       rosterdir.Dir
 	keys    signerKeys
-	held    map[string]bool // record hashes the directory has
+	held    map[string]bool // hashes of the good records the directory has
 	pending []*thalmeshv1.SignedRecord
 }
 
@@ -38,7 +39,9 @@ func newMerger(d rosterdir.Dir, root roster.RootKey) (*merger, error) {
 	}
 	m := &merger{d: d, keys: verifier(root, snap.Records), held: map[string]bool{}}
 	for _, sr := range snap.Records {
-		m.held[recordHash(sr)] = true
+		if m.keys.verifies(sr) { // else a hub's good copy may still replace it
+			m.held[recordHash(sr)] = true
+		}
 	}
 	return m, nil
 }
@@ -72,7 +75,8 @@ func (m *merger) finish() error {
 
 func (m *merger) offer(sr *thalmeshv1.SignedRecord) error {
 	h := recordHash(sr)
-	if m.held[h] || len(sr.GetRecord()) > maxRecordBytes {
+	if m.held[h] || len(sr.GetRecord()) > maxRecordBytes ||
+		(sr.GetType() == thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM && proto.Size(sr) > maxClaimBytes) {
 		return nil
 	}
 	key, ok := canonicalKey(sr)
@@ -93,15 +97,22 @@ func (m *merger) offer(sr *thalmeshv1.SignedRecord) error {
 // one that ties with the stored record under conflict.<hash> so the
 // evaluation sees both (contracts 1.5). Two claims under one key at the same
 // epoch say the same, so the stored one stays. Scope records of other versions go
-// under scope.<version>, the S4 fallback.
+// under scope.<version>, the S4 fallback. Two node records of one node by
+// different signers are both kept: which signer counts is evaluation's
+// question, so a revoked admin's newer record cannot hide a good one.
 func (m *merger) store(key string, sr *thalmeshv1.SignedRecord) error {
 	cur, err := m.d.Get(key)
 	if err != nil {
 		return m.d.Put(key, sr)
 	}
 	if bytes.Equal(cur.GetRecord(), sr.GetRecord()) && bytes.Equal(cur.GetSignature().GetKeyId(), sr.GetSignature().GetKeyId()) {
-		return nil
+		if m.keys.verifies(cur) {
+			return nil
+		}
+		return m.d.Put(key, sr) // the same record, but the stored copy is damaged
 	}
+	otherSigner := sr.GetType() == thalmeshv1.RecordType_RECORD_TYPE_NODE &&
+		!bytes.Equal(cur.GetSignature().GetKeyId(), sr.GetSignature().GetKeyId())
 	isScope := sr.GetType() == thalmeshv1.RecordType_RECORD_TYPE_SCOPE
 	switch order(sr, cur) {
 	case 1:
@@ -110,10 +121,18 @@ func (m *merger) store(key string, sr *thalmeshv1.SignedRecord) error {
 				return err
 			}
 		}
+		if otherSigner {
+			if err := m.d.Put("conflict."+recordHash(cur), cur); err != nil {
+				return err
+			}
+		}
 		return m.d.Put(key, sr)
 	case -1:
 		if isScope {
 			return m.putFree(scopeVersionKey(sr), sr)
+		}
+		if otherSigner {
+			return m.d.Put("conflict."+recordHash(sr), sr)
 		}
 		return nil
 	}

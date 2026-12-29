@@ -18,7 +18,7 @@ type revokeFlags struct {
 	keepAll, dropAll, keepAllNodes, dropAllNodes                  bool
 	keepAllRevs, dropAllRevs                                      bool
 	keepClaim, dropClaim                                          multi
-	keepAllClaims, dropAllClaims                                  bool
+	dropAllClaims                                                 bool
 }
 
 var reasons = map[string]thalmeshv1.RevocationReason{
@@ -51,9 +51,8 @@ func rosterRevoke(e env, args []string) error {
 	fs.Var(&f.dropRev, "drop-revocation", "key id of a node key the revoked admin revoked whose revocation lapses (repeatable)")
 	fs.BoolVar(&f.keepAllRevs, "keep-all-revocations", false, "--keep-revocation for every node key the revoked admin revoked")
 	fs.BoolVar(&f.dropAllRevs, "drop-all-revocations", false, "--drop-revocation for every node key the revoked admin revoked")
-	fs.Var(&f.keepClaim, "keep-claim", "host node id whose scheduler claim by the revoked admin stays (re-signed with --resign-key; repeatable)")
-	fs.Var(&f.dropClaim, "drop-claim", "host node id whose scheduler claim by the revoked admin lapses (repeatable)")
-	fs.BoolVar(&f.keepAllClaims, "keep-all-claims", false, "--keep-claim for every such claim")
+	fs.Var(&f.keepClaim, "keep-claim", "a scheduler claim by the revoked admin that stays, as listed: HOST=ROLE@EPOCH (re-signed with --resign-key; repeatable)")
+	fs.Var(&f.dropClaim, "drop-claim", "a scheduler claim by the revoked admin that lapses, as listed: HOST=ROLE@EPOCH (repeatable)")
 	fs.BoolVar(&f.dropAllClaims, "drop-all-claims", false, "--drop-claim for every such claim")
 	fs.Var(&f.allowRevive, "allow-revive", "admin key id or node id this revocation may make valid again (repeatable)")
 	if err := fs.Parse(args); err != nil {
@@ -106,7 +105,7 @@ func rosterRevoke(e env, args []string) error {
 func (f revokeFlags) decides() bool {
 	n := len(f.keep) + len(f.drop) + len(f.keepNode) + len(f.dropNode) + len(f.keepRev) + len(f.dropRev) + len(f.keepClaim) + len(f.dropClaim) + len(f.allowRevive)
 	return n > 0 || f.keepAll || f.dropAll || f.keepAllNodes || f.dropAllNodes || f.keepAllRevs || f.dropAllRevs ||
-		f.keepAllClaims || f.dropAllClaims
+		f.dropAllClaims
 }
 
 func revocation(f revokeFlags, signer idkey.Signer, rv *thalmeshv1.RevocationRecord, at int64) (*thalmeshv1.SignedRecord, error) {

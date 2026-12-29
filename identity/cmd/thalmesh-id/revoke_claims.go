@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
@@ -14,8 +13,24 @@ import (
 )
 
 func claimDecision(f revokeFlags) decision {
-	return decision{"keep-claim", "drop-claim", "keep-all-claims", "drop-all-claims",
-		f.keepClaim, f.dropClaim, f.keepAllClaims, f.dropAllClaims}
+	return decision{"keep-claim", "drop-claim", "", "drop-all-claims",
+		f.keepClaim, f.dropClaim, false, f.dropAllClaims}
+}
+
+// claimID names a claim by its content, host=role@epoch ("-" for no
+// scheduler). The operator decides on what an earlier run showed, and the
+// admin being revoked may write a new claim in between: that one must not be
+// signed by an honest admin on an answer given for another. So there is also
+// no flag that keeps every claim.
+func claimID(c roster.HostClaim) string {
+	role := c.SchedulerRole
+	switch {
+	case c.Conflict:
+		role = "CONFLICT" // upper case, so no role
+	case role == "":
+		role = "-"
+	}
+	return fmt.Sprintf("%s=%s@%d", c.HostNode, role, c.Epoch)
 }
 
 // decideClaims re-signs, with the re-signing admin, the revoked admin's
@@ -27,34 +42,40 @@ func claimDecision(f revokeFlags) decision {
 func decideClaims(p *planner, plan []write) ([]write, error) {
 	d := claimDecision(p.f)
 	after := evaluate(p.root, p.snap, plan, p.now)
-	var hosts []string
+	var ids []string
+	byID := map[string]roster.HostClaim{}
 	text := ""
 	for _, c := range p.r.Claims() {
 		if _, valid := after.Node(c.HostNode); !valid || !p.targetClaims(c) {
 			continue
 		}
 		then, ok := after.Claim(c.HostNode)
-		if ok && then == c {
+		if ok && then == c { // also after a stop: the re-signing admin has it already
+			fmt.Fprintf(p.e.stdout, "note: %s keeps %s, which another admin signed too (change it with roster claim)\n", c.HostNode, describeClaim(c, true))
 			continue
 		}
-		hosts = append(hosts, c.HostNode)
-		text += fmt.Sprintf("  %s has %s; if dropped: %s\n", c.HostNode, describeClaim(c, true), describeClaim(then, ok))
+		id := claimID(c)
+		ids, byID[id] = append(ids, id), c
+		text += fmt.Sprintf("  %s: %s has %s; if dropped: %s\n", id, c.HostNode, describeClaim(c, true), describeClaim(then, ok))
 	}
-	if len(hosts) == 0 {
+	if len(ids) == 0 {
 		return nil, d.refuseNamed("no host's scheduler depends on a claim of the revoked admin")
 	}
 	fmt.Fprintf(p.e.stdout, "scheduler claims the revoked admin signed:\n%s", text)
-	kept, dropped, err := d.split(hosts, "signed the scheduler claims of these hosts")
+	kept, dropped, err := d.split(ids, "signed these scheduler claims")
 	if err != nil {
 		return nil, err
 	}
-	p.keptClaims, p.droppedClaims = kept, dropped
+	for _, id := range dropped {
+		p.droppedClaims = append(p.droppedClaims, byID[id].HostNode)
+	}
 	var out []write
-	for _, h := range kept {
-		w, err := p.keepClaim(h)
+	for _, id := range kept {
+		w, err := p.keepClaim(byID[id])
 		if err != nil {
-			return nil, fmt.Errorf("--keep-claim %s: %w", h, err)
+			return nil, fmt.Errorf("--keep-claim %s: %w", id, err)
 		}
+		p.keptClaims = append(p.keptClaims, byID[id].HostNode)
 		out = append(out, w)
 	}
 	return out, nil
@@ -63,22 +84,32 @@ func decideClaims(p *planner, plan []write) ([]write, error) {
 // targetClaims reports whether the admin being revoked signed a claim for the
 // host at the epoch that counts.
 func (p *planner) targetClaims(c roster.HostClaim) bool {
-	return slices.ContainsFunc(p.snap.Records, func(sr *thalmeshv1.SignedRecord) bool {
-		s, ok := idkey.KeyIDFromBytes(sr.GetSignature().GetKeyId())
-		var sc thalmeshv1.SchedulerClaim
-		return ok && s == p.id && sr.GetType() == thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM &&
-			proto.Unmarshal(sr.GetRecord(), &sc) == nil && sc.GetHostNodeId() == c.HostNode && sc.GetEpoch() == c.Epoch
-	})
+	top, ok := p.targetTop(c.HostNode)
+	return ok && top.Epoch >= c.Epoch
+}
+
+// targetTop is the highest claim the admin being revoked signed for host.
+func (p *planner) targetTop(host string) (top roster.HostClaim, ok bool) {
+	for _, sr := range p.snap.Records {
+		var c thalmeshv1.SchedulerClaim
+		if s, known := idkey.KeyIDFromBytes(sr.GetSignature().GetKeyId()); !known || s != p.id ||
+			sr.GetType() != thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM || proto.Unmarshal(sr.GetRecord(), &c) != nil {
+			continue
+		}
+		if c.GetHostNodeId() == host && c.GetEpoch() > top.Epoch {
+			top, ok = roster.HostClaim{HostNode: host, SchedulerRole: c.GetSchedulerRole(), Epoch: c.GetEpoch()}, true
+		}
+	}
+	return top, ok
 }
 
 // keepClaim signs the host's claim as evaluated now, never a record as found.
-func (p *planner) keepClaim(host string) (write, error) {
-	c, _ := p.r.Claim(host)
+func (p *planner) keepClaim(c roster.HostClaim) (write, error) {
 	if c.Conflict {
 		return write{}, errors.New("its claims conflict, so there is none to keep; drop it, or write a new claim first (roster claim)")
 	}
-	if c.Epoch == math.MaxUint64 {
-		return write{}, errors.New("it is at the last epoch, so nobody could change it again; drop it and claim the host anew (roster claim)")
+	if c.Epoch >= lastEpoch {
+		return write{}, errors.New("it is at the last epochs, so it could hardly be changed again; drop it and claim the host anew (roster claim)")
 	}
 	k, err := p.resign()
 	if err != nil {
@@ -110,6 +141,9 @@ func (p *planner) checkClaims(after *roster.Roster) error {
 		now, has := after.Claim(h)
 		if (was != now || had != has) && !slices.Contains(p.droppedClaims, h) {
 			fmt.Fprintf(p.e.stdout, "note: %s now has %s (before: %s)\n", h, describeClaim(now, has), describeClaim(was, had))
+		}
+		if top, ok := p.targetTop(h); ok && !had && top.Epoch > now.Epoch { // a node that was not valid: nothing was asked
+			fmt.Fprintf(p.e.stdout, "note: %s is valid again, but the revoked admin's claim for it (%s) lapses (claim it anew with roster claim)\n", h, describeClaim(top, true))
 		}
 	}
 	return nil

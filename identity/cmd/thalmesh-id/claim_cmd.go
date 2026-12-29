@@ -12,6 +12,10 @@ import (
 	"github.com/thalmesh/thalmesh/identity/rosterdir"
 )
 
+// lastEpoch is the highest epoch the tool raises or keeps no more: the claim
+// after it could not be exceeded, and would bind the host to whoever signed it.
+const lastEpoch = math.MaxUint64 - 1
+
 type claimFlags struct {
 	dir, scope, rootPub, adminKey, host, role string
 	none                                      bool
@@ -82,8 +86,8 @@ func rosterClaim(e env, args []string) error {
 		fmt.Fprintf(e.stdout, "nothing to write: %s has %s\n", f.host, describeClaim(cur, claimed))
 		return nil
 	}
-	if cur.Epoch == math.MaxUint64 {
-		return fmt.Errorf("the claim of %s is at the last epoch and cannot be exceeded: revoke the admin that signed it", f.host)
+	if cur.Epoch >= lastEpoch {
+		return fmt.Errorf("the claim of %s is at epoch %d, and one above it could never be changed again: revoke the admin that signed it", f.host, cur.Epoch)
 	}
 	want := roster.HostClaim{HostNode: f.host, SchedulerRole: f.role, Epoch: cur.Epoch + 1}
 	w, err := claimWrite(admin, f.scope, want, now)
@@ -108,6 +112,19 @@ func claimWrite(admin idkey.Signer, scope string, c roster.HostClaim, now int64)
 		Scope: scope, HostNodeId: c.HostNode, SchedulerRole: c.SchedulerRole, Epoch: c.Epoch, IssuedAtUnixMs: now,
 	})
 	return write{rosterdir.ClaimKey(c.HostNode, admin.PublicKey().KeyID(), c.SchedulerRole), sr}, err
+}
+
+// noteInherited tells the approver that a device takes over the claim of its
+// node id: claims go by node id, so they outlive a revoked device.
+func noteInherited(e env, root roster.RootKey, d rosterdir.Dir, node string) error {
+	r, _, _, err := d.Load(root, e.now().UnixMilli())
+	if err != nil {
+		return err
+	}
+	if c, ok := r.Claim(node); ok && c.SchedulerRole != "" {
+		fmt.Fprintf(e.stdout, "note: %s has %s from an earlier claim of this node id (change it with roster claim)\n", node, describeClaim(c, ok))
+	}
+	return nil
 }
 
 // describeClaim is a host's evaluated claim in words; ok is false when it has

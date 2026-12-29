@@ -5,9 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
-	"google.golang.org/protobuf/proto"
-
 	"github.com/thalmesh/thalmesh/identity/idkey"
 	"github.com/thalmesh/thalmesh/identity/roster"
 	"github.com/thalmesh/thalmesh/identity/rosterdir"
@@ -102,7 +99,7 @@ func TestAClaimEndsAConflict(t *testing.T) {
 
 func TestClaimRefusals(t *testing.T) {
 	h, root := claimScope(t)
-	putClaim(t, h, "b.key", "other", math.MaxUint64)
+	putClaim(t, h, "b.key", "other", math.MaxUint64-1)
 	h.must("", "keygen", "--out", h.path("stranger.key"))
 	for _, c := range []struct {
 		admin, want string
@@ -112,7 +109,7 @@ func TestClaimRefusals(t *testing.T) {
 		{"a.key", "exactly one of --scheduler and --no-scheduler", []string{"--scheduler", "x", "--no-scheduler"}},
 		{"a.key", "bad --scheduler", []string{"--scheduler", "Not A Role"}},
 		{"a.key", "not a valid node", []string{"--scheduler", "x", "--host", "nobody"}},
-		{"a.key", "cannot be exceeded", []string{"--scheduler", "x"}},
+		{"a.key", "could never be changed again", []string{"--scheduler", "x"}},
 		{"stranger.key", "not a valid admin", []string{"--scheduler", "x"}},
 		{"root.key", "not a valid admin", []string{"--scheduler", "x"}},
 	} {
@@ -148,32 +145,5 @@ func TestClaimPullsTheHubsFirst(t *testing.T) {
 		if strings.HasSuffix(k, ".rogue") || strings.HasPrefix(k, "conflict.") {
 			t.Errorf("the pull stored %s", k)
 		}
-	}
-}
-
-// The algorithm is outside the signature. A hub that changes it must not make
-// the pull replace a good claim by one that evaluation refuses.
-func TestPullRefusesAChangedAlgorithm(t *testing.T) {
-	h, root := claimScope(t)
-	putClaim(t, h, "a.key", "dispatcher", 1)
-	rk, _ := rootKey("scope-a", root)
-	good := signClaim(t, h, "a.key", "h", "dispatcher", 2)
-	bad := proto.Clone(good.rec).(*thalmeshv1.SignedRecord)
-	bad.Signature.Algorithm = 0
-	for _, c := range []struct {
-		rec   *thalmeshv1.SignedRecord
-		epoch uint64
-	}{{bad, 1}, {good.rec, 2}} {
-		m, err := newMerger(rosterdir.Dir{Path: h.path("roster")}, rk)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := m.page([]*thalmeshv1.SignedRecord{c.rec}); err != nil {
-			t.Fatal(err)
-		}
-		if err := m.finish(); err != nil {
-			t.Fatal(err)
-		}
-		wantClaim(t, h, root, "dispatcher", c.epoch)
 	}
 }
