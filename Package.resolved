@@ -114,7 +114,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/thalmesh/thalmesh-messaging.git",
       "state" : {
-        "revision" : "478e8d4091c8650ff549bedd69569760ab22a63f"
+        "revision" : "35ddd8d9205a923cc2f0bf8e5d7db7834409e94d"
       }
     }
   ],

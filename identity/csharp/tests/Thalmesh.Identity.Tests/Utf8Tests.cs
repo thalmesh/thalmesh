@@ -18,6 +18,7 @@ public class Utf8Tests
         Check(EpochKeyRecord.Descriptor, WireSchemas.EpochKey);
         Check(RevocationRecord.Descriptor, WireSchemas.Revocation);
         Check(LeaseRecord.Descriptor, WireSchemas.Lease);
+        Check(SchedulerClaim.Descriptor, WireSchemas.Claim);
         Check(JoinRequest.Descriptor, WireSchemas.JoinRequest);
         Check(JoinBundle.Descriptor, WireSchemas.JoinBundle);
         Check(Body.Descriptor, WireSchemas.Body);

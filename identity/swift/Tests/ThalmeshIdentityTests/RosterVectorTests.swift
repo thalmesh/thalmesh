@@ -22,6 +22,12 @@ private struct RosterFile: Decodable {
         let record: String
         let valid: Bool
     }
+    struct Claim: Decodable {
+        let hostNode: String
+        let schedulerRole: String
+        let epoch: UInt64
+        let conflict: Bool
+    }
     struct Expect: Decodable {
         let rejected: [Rejected]
         let scopeVersion: UInt64
@@ -31,6 +37,7 @@ private struct RosterFile: Decodable {
         let revoked: [String]
         let revocationRecords: [RevocationShown]
         let currentEpochKeys: [String: String]
+        let claims: [Claim]
         let leases: [Lease]?
     }
     struct Case: Decodable {
@@ -69,6 +76,12 @@ final class RosterVectorTests: XCTestCase {
                 epochs[n.record.nodeID] = roster.currentEpochKey(n.record.nodeID)?.epochKeyID.description
             }
             XCTAssertEqual(epochs.compactMapValues { $0 }, e.currentEpochKeys, c.name)
+            XCTAssertEqual(
+                roster.allClaims(),
+                e.claims.map {
+                    HostClaim(hostNode: $0.hostNode, schedulerRole: $0.schedulerRole, epoch: $0.epoch, conflict: $0.conflict)
+                }, c.name)
+            XCTAssertTrue(roster.allClaims().allSatisfy { roster.claim($0.hostNode) == $0 }, c.name)
             for l in e.leases ?? [] {
                 let valid = (try? roster.verifyLease(signedRecord(l.record))) != nil
                 XCTAssertEqual(valid, l.valid, "\(c.name): lease")

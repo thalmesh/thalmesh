@@ -49,6 +49,8 @@ type RosterExpect struct {
 	RevocationRecords []RevocationExpect `json:"revocation_records"`
 	// CurrentEpochKeys maps node id to its current epoch_key_id.
 	CurrentEpochKeys map[string]string `json:"current_epoch_keys"`
+	// Claims are the scheduler claims, sorted by host.
+	Claims []ClaimExpect `json:"claims"`
 	// Leases are lease records checked with VerifyLease against this roster.
 	Leases []LeaseExpect `json:"leases,omitempty"`
 }
@@ -71,6 +73,14 @@ type RejectedRecord struct {
 type NodeExpect struct {
 	NodeID string `json:"node_id"`
 	KeyID  string `json:"key_id"`
+}
+
+// ClaimExpect is the scheduler claim of one host.
+type ClaimExpect struct {
+	HostNode      string `json:"host_node"`
+	SchedulerRole string `json:"scheduler_role"`
+	Epoch         uint64 `json:"epoch"`
+	Conflict      bool   `json:"conflict"`
 }
 
 // LeaseExpect is one lease record and whether it is valid.
@@ -155,6 +165,9 @@ func RosterVectors() RosterFile {
 		{"a node mailbox equal to an admin key id", adminMailbox()},
 		{"only a counting root revocation frees an admin's NATS user", rootRevocationMustCount()},
 		{"one inbox namespace: mailboxes, admin key ids, peer hubs' node ids", inboxNamespace()},
+		{"scheduler claims", schedulerClaims()},
+		{"scheduler claims in any order, 64-bit epochs, a role against no role", claimOrder()},
+		{"scheduler claims of a revoked admin and a revoked host", claimsAfterRevocation()},
 	} {
 		f.Cases = append(f.Cases, buildCase(c.name, c.r))
 	}
@@ -185,7 +198,7 @@ func buildCase(name string, r *recs) RosterCase {
 
 func expectOf(rs *roster.Roster, rejected []roster.Rejected) RosterExpect {
 	e := RosterExpect{CurrentEpochKeys: map[string]string{}, Admins: []string{}, Revoked: []string{}, Hubs: []string{},
-		Nodes: []NodeExpect{}, RevocationRecords: []RevocationExpect{}}
+		Nodes: []NodeExpect{}, RevocationRecords: []RevocationExpect{}, Claims: []ClaimExpect{}}
 	for _, x := range rejected {
 		e.Rejected = append(e.Rejected, RejectedRecord{Index: x.Index, Rule: x.Rule})
 	}
@@ -202,6 +215,9 @@ func expectOf(rs *roster.Roster, rejected []roster.Rejected) RosterExpect {
 	}
 	for _, h := range rs.Hubs() {
 		e.Hubs = append(e.Hubs, h.Record.GetNodeId())
+	}
+	for _, c := range rs.Claims() {
+		e.Claims = append(e.Claims, ClaimExpect{HostNode: c.HostNode, SchedulerRole: c.SchedulerRole, Epoch: c.Epoch, Conflict: c.Conflict})
 	}
 	for _, rv := range rs.Revocations() {
 		e.Revoked = append(e.Revoked, Hex(rv.GetKeyId()))

@@ -17,7 +17,7 @@ public static class RosterLoader
     /// Verifies records against <paramref name="root"/> and builds the scope's roster at time
     /// <paramref name="nowUnixMs"/>. Records that fail a rule are left out and listed; the rest stand on
     /// their own, so one bad record never hides a good one. The passes run in the order of SPEC.md 2.1:
-    /// scope, admins, revocations, nodes, epoch keys.
+    /// scope, admins, revocations, nodes, epoch keys, scheduler claims.
     /// </summary>
     public static LoadResult Load(RootKey root, IReadOnlyList<SignedRecord> records, long nowUnixMs)
     {
@@ -66,6 +66,7 @@ public static class RosterLoader
 
         state.NodePass();
         state.EpochPass();
+        state.ClaimPass();
         return new LoadResult(state.Roster, state.Rejected);
     }
 
@@ -77,6 +78,7 @@ public static class RosterLoader
         RecordType.EpochKey => new EpochKeyRecord(),
         RecordType.Revocation => new RevocationRecord(),
         RecordType.Lease => new LeaseRecord(),
+        RecordType.SchedulerClaim => new SchedulerClaim(),
         _ => null,
     };
 
@@ -88,6 +90,7 @@ public static class RosterLoader
         RecordType.Node => WireSchemas.Node,
         RecordType.EpochKey => WireSchemas.EpochKey,
         RecordType.Revocation => WireSchemas.Revocation,
+        RecordType.SchedulerClaim => WireSchemas.Claim,
         _ => WireSchemas.Lease,
     };
 
@@ -99,6 +102,7 @@ public static class RosterLoader
         EpochKeyRecord m => m.Scope,
         RevocationRecord m => m.Scope,
         LeaseRecord m => m.Scope,
+        SchedulerClaim m => m.Scope,
         _ => string.Empty,
     };
 }

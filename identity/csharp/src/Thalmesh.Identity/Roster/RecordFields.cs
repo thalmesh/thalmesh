@@ -3,7 +3,7 @@ using Thalmesh.Messaging.V1;
 
 namespace Thalmesh.Identity.Roster;
 
-/// <summary>Checks of a record's own fields (rules A2, N2 and E2).</summary>
+/// <summary>Checks of a record's own fields (rules A2, N2, E2 and C2).</summary>
 internal static class RecordFields
 {
     /// <summary>Parses a SEC1 key and checks it against its claimed key id.</summary>
@@ -36,6 +36,14 @@ internal static class RecordFields
                 node.Mailbox.Length == 0 && (node.NatsUser.Length == 0 || TokenRules.IsValidNatsUser(node.NatsUser)),
             _ => false,
         };
+    }
+
+    /// <summary>Rule C2.</summary>
+    internal static bool ClaimFieldsOk(SchedulerClaim claim)
+    {
+        return TokenRules.IsValidNodeId(claim.HostNodeId)
+            && (claim.SchedulerRole.Length == 0 || TokenRules.IsValidRole(claim.SchedulerRole))
+            && claim.Epoch > 0;
     }
 
     /// <summary>

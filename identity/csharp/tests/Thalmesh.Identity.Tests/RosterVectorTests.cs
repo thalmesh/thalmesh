@@ -135,6 +135,10 @@ public class RosterVectorTests
             .Where(n => roster.TryGetCurrentEpochKey(n.Record.NodeId, out _))
             .ToDictionary(n => n.Record.NodeId, n => roster.TryGetCurrentEpochKey(n.Record.NodeId, out var k) ? k.EpochKeyId.ToString() : string.Empty);
         Assert.True(wantEpochs.OrderBy(p => p.Key).SequenceEqual(gotEpochs.OrderBy(p => p.Key)), $"{name}: current epoch keys");
+        var wantClaims = expect.Items("claims")
+            .Select(c => new HostClaim(c.Text("host_node"), c.Text("scheduler_role"), c.GetProperty("epoch").GetUInt64(), c.Flag("conflict")));
+        Assert.Equal(wantClaims, roster.Claims());
+        Assert.All(roster.Claims(), c => Assert.True(roster.TryGetClaim(c.HostNode, out var one) && one == c, name));
     }
 
     private static void CheckLeases(string name, ScopeRoster roster, JsonElement expect)

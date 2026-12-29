@@ -13,6 +13,7 @@ internal static class WireSchemas
     internal static readonly WireSchema EpochKey = new([1, 2]);
     internal static readonly WireSchema Revocation = new([1, 3, 6, 7]);
     internal static readonly WireSchema Lease = new([1, 2, 3]);
+    internal static readonly WireSchema Claim = new([1, 2, 3]);
     internal static readonly WireSchema JoinRequest = new([1, 2, 5, 6]);
     internal static readonly WireSchema JoinBundle = new([4, 5]);
 

@@ -21,6 +21,7 @@ public struct Roster: Sendable {
     var nodes: [String: NodeView] = [:]
     var byKey: [KeyID: String] = [:]
     var epochs: [String: PublishedEpochKey] = [:]
+    var claims: [String: HostClaim] = [:]
 
     init(root: RootKey) {
         self.root = root
@@ -91,6 +92,17 @@ public struct Roster: Sendable {
     /// The valid revocation records, ordered by key id.
     public func revocations() -> [TMRevocationRecord] {
         revoked.keys.sorted().compactMap { revoked[$0] }
+    }
+
+    /// The scheduler claim of a valid host. Nil: there is none, which counts
+    /// like a claim without a role.
+    public func claim(_ hostNode: String) -> HostClaim? {
+        claims[hostNode]
+    }
+
+    /// Every host's scheduler claim, ordered by node id.
+    public func allClaims() -> [HostClaim] {
+        claims.values.sorted { $0.hostNode.utf8.lexicographicallyPrecedes($1.hostNode.utf8) }
     }
 
     mutating func addNode(_ record: TMNodeRecord, publicKey: IdentityPublicKey) {
