@@ -1,6 +1,6 @@
 // Package rosterdir keeps a scope's signed roster records as files, one per
 // ROSTER key of contracts 1.5 (scope, admin.<key_id hex>, node.<node id>,
-// epoch.<node id>.<signer key_id hex>, revoked.<key_id hex>.<signer key_id hex>.<record hash>,
+// epoch.<node id>.<signer key_id hex>, claim.<host node id>.<signer key_id hex>.<role or "-">, revoked.<key_id hex>.<signer key_id hex>.<record hash>,
 // and conflict.<hash> for a pulled record that differs from the one under
 // its key). The thalmesh-id tool uses it as the local copy it writes and
 // reads; before it revokes an admin it pulls every hub's records into it.
@@ -39,6 +39,16 @@ func EpochKey(nodeID string, signer idkey.KeyID) string { return EpochPrefix(nod
 
 // EpochPrefix is the key prefix of every epoch key record of a node.
 func EpochPrefix(nodeID string) string { return "epoch." + nodeID + "." }
+
+// ClaimKey is claim.<host node id>.<signer key_id hex>.<role, or "-" for
+// none>: the SchedulerClaim with the highest epoch per host, signer and role
+// (contracts 1.5).
+func ClaimKey(hostNode string, signer idkey.KeyID, role string) string {
+	if role == "" {
+		role = "-"
+	}
+	return "claim." + hostNode + "." + signer.String() + "." + role
+}
 
 // RevokedKey is revoked.<key_id>.<signer key_id>.<32 hex digits: the first 16 bytes of sha256(record)>
 // (contracts 1.5): every distinct revocation of a key by a signer stays

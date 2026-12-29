@@ -104,7 +104,7 @@ func TestNATSFetcherForPicksTheSeedsAdmin(t *testing.T) {
 	h.must("", "roster", "add-admin", "--dir", h.path("roster"), "--scope", "scope-a", "--root-key", h.path("root.key"),
 		"--admin-pub", adminPubOf(t, h, "b.key"), "--nats-user", userB)
 	fetcher := func(seed string) (natsFetcher, error) {
-		return natsFetcherFor(revokeFlags{natsSeed: seed, ca: "ca.pem"}, rk, rosterdir.Dir{Path: h.path("roster")}, h.now.UnixMilli())
+		return natsFetcherFor(pullFlags{natsSeed: seed, ca: "ca.pem"}, rk, rosterdir.Dir{Path: h.path("roster")}, h.now.UnixMilli())
 	}
 	b := idOf(t, h, "b.key")
 	if f, err := fetcher(seedB); err != nil || f.adminID != b || f.seedFile != seedB || f.caFile != "ca.pem" {

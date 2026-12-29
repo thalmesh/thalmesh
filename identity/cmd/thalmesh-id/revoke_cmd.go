@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
 
@@ -13,11 +14,12 @@ import (
 
 type revokeFlags struct {
 	dir, scope, rootPub, signerKey, node, admin, reason, resignKey string
-	natsSeed, ca                                                   string
-	offline                                                        bool
-	keep, drop, keepNode, dropNode, keepRev, dropRev, allowRevive  multi
-	keepAll, dropAll, keepAllNodes, dropAllNodes                   bool
-	keepAllRevs, dropAllRevs                                       bool
+	pullFlags
+	keep, drop, keepNode, dropNode, keepRev, dropRev, allowRevive multi
+	keepAll, dropAll, keepAllNodes, dropAllNodes                  bool
+	keepAllRevs, dropAllRevs                                      bool
+	keepClaim, dropClaim                                          multi
+	dropAllClaims                                                 bool
 }
 
 var reasons = map[string]thalmeshv1.RevocationReason{
@@ -36,9 +38,7 @@ func rosterRevoke(e env, args []string) error {
 		"signer-key": &f.signerKey, "node": &f.node, "admin": &f.admin, "resign-key": &f.resignKey} {
 		fs.StringVar(p, name, "", name)
 	}
-	fs.StringVar(&f.natsSeed, "nats-seed", "", "an admin's NATS user seed file, to pull every hub's roster before revoking an admin")
-	fs.StringVar(&f.ca, "ca", "", "the scope's pinned hub CA file; required to pull, the system trust store is never used")
-	fs.BoolVar(&f.offline, "offline-i-know", false, "plan an admin revocation without the roster of hubs that cannot be reached")
+	f.pullFlags.register(fs)
 	fs.StringVar(&f.reason, "reason", "compromised", "lost, retired or compromised")
 	fs.Var(&f.keep, "keep", "admin key id whose revocation by the revoked admin the root re-issues (repeatable)")
 	fs.Var(&f.drop, "drop", "admin key id whose revocation by the revoked admin lapses (repeatable)")
@@ -52,6 +52,9 @@ func rosterRevoke(e env, args []string) error {
 	fs.Var(&f.dropRev, "drop-revocation", "key id of a node key the revoked admin revoked whose revocation lapses (repeatable)")
 	fs.BoolVar(&f.keepAllRevs, "keep-all-revocations", false, "--keep-revocation for every node key the revoked admin revoked")
 	fs.BoolVar(&f.dropAllRevs, "drop-all-revocations", false, "--drop-revocation for every node key the revoked admin revoked")
+	fs.Var(&f.keepClaim, "keep-claim", "a scheduler claim by the revoked admin that stays, as listed: HOST=ROLE@EPOCH (re-signed with --resign-key; repeatable)")
+	fs.Var(&f.dropClaim, "drop-claim", "a scheduler claim by the revoked admin that lapses, as listed: HOST=ROLE@EPOCH (repeatable)")
+	fs.BoolVar(&f.dropAllClaims, "drop-all-claims", false, "--drop-claim for every such claim")
 	fs.Var(&f.allowRevive, "allow-revive", "admin key id or node id this revocation may make valid again (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -63,7 +66,7 @@ func rosterRevoke(e env, args []string) error {
 		return errors.New("give exactly one of --node and --admin")
 	}
 	if f.node != "" && f.decides() {
-		return errors.New("--keep/--drop/--keep-node/--drop-node/--keep-revocation/--drop-revocation/--allow-revive apply to --admin only")
+		return errors.New("--keep/--drop/--keep-node/--drop-node/--keep-revocation/--drop-revocation/--keep-claim/--drop-claim/--allow-revive apply to --admin only")
 	}
 	if _, ok := reasons[f.reason]; !ok {
 		return fmt.Errorf("bad --reason %q", f.reason)
@@ -77,7 +80,7 @@ func rosterRevoke(e env, args []string) error {
 		return err
 	}
 	d := rosterdir.Dir{Path: f.dir}
-	r, _, _, err := d.Load(root, e.now().UnixMilli())
+	r, _, snap, err := d.Load(root, e.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -85,9 +88,9 @@ func rosterRevoke(e env, args []string) error {
 		return errors.New("--signer-key is neither a valid admin nor the scope root")
 	}
 	if f.node != "" {
-		return revokeNode(e, f, r, d, signer)
+		return revokeNode(e, f, root, r, snap, d, signer)
 	}
-	if err := pullBeforePlanning(e, f, root, d); err != nil {
+	if err := pullBeforePlanning(e, "revoking an admin", f.pullFlags, root, d); err != nil {
 		return err
 	}
 	if err := revokeAdmin(e, f, root, d, signer); err != nil {
@@ -101,8 +104,9 @@ func rosterRevoke(e env, args []string) error {
 
 // decides reports whether any admin-only decision flag is set.
 func (f revokeFlags) decides() bool {
-	n := len(f.keep) + len(f.drop) + len(f.keepNode) + len(f.dropNode) + len(f.keepRev) + len(f.dropRev) + len(f.allowRevive)
-	return n > 0 || f.keepAll || f.dropAll || f.keepAllNodes || f.dropAllNodes || f.keepAllRevs || f.dropAllRevs
+	n := len(f.keep) + len(f.drop) + len(f.keepNode) + len(f.dropNode) + len(f.keepRev) + len(f.dropRev) + len(f.keepClaim) + len(f.dropClaim) + len(f.allowRevive)
+	return n > 0 || f.keepAll || f.dropAll || f.keepAllNodes || f.dropAllNodes || f.keepAllRevs || f.dropAllRevs ||
+		f.dropAllClaims
 }
 
 func revocation(f revokeFlags, signer idkey.Signer, rv *thalmeshv1.RevocationRecord, at int64) (*thalmeshv1.SignedRecord, error) {
@@ -110,19 +114,22 @@ func revocation(f revokeFlags, signer idkey.Signer, rv *thalmeshv1.RevocationRec
 	return roster.Sign(signer, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, rv)
 }
 
-func revokeNode(e env, f revokeFlags, r *roster.Roster, d rosterdir.Dir, signer idkey.Signer) error {
+// revokeNode takes a node out for good: it revokes the key of its current
+// record and of every other enrolment that would count without that one, for
+// instance by another admin whose key nobody revoked.
+func revokeNode(e env, f revokeFlags, root roster.RootKey, r *roster.Roster, snap rosterdir.Snapshot, d rosterdir.Dir, signer idkey.Signer) error {
 	n, ok := r.Node(f.node)
 	if !ok {
 		return fmt.Errorf("no valid node %q", f.node)
 	}
-	sr, err := revocation(f, signer, &thalmeshv1.RevocationRecord{
-		KeyId: n.KeyID[:], NodeId: f.node, NatsUser: n.Record.GetNatsUser(), Mailbox: n.Record.GetMailbox(),
-	}, e.now().UnixMilli())
+	writes, keys, err := planNodeRevocations(f, root, n, snap, signer, e.now().UnixMilli())
 	if err != nil {
 		return err
 	}
-	if err := d.Put(rosterdir.RevokedKey(n.KeyID, signer.PublicKey().KeyID(), sr.GetRecord()), sr); err != nil {
-		return err
+	for _, w := range writes {
+		if err := d.Put(w.key, w.rec); err != nil {
+			return err
+		}
 	}
 	if err := d.Delete(rosterdir.NodeKey(f.node)); err != nil {
 		return err
@@ -130,6 +137,43 @@ func revokeNode(e env, f revokeFlags, r *roster.Roster, d rosterdir.Dir, signer 
 	if err := d.DeletePrefix(rosterdir.EpochPrefix(f.node)); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stdout, "revoked node %s key %s\n", f.node, n.KeyID)
+	for _, k := range keys {
+		fmt.Fprintf(e.stdout, "revoked node %s key %s\n", f.node, k)
+	}
 	return nil
+}
+
+// planNodeRevocations evaluates each step without the node's current record,
+// which the caller deletes: a revocation counts only when its mailbox and NATS
+// user match a stored record of the key (V4), so an older record of the same
+// key with other values needs a revocation of its own.
+func planNodeRevocations(f revokeFlags, root roster.RootKey, n roster.NodeView, snap rosterdir.Snapshot, signer idkey.Signer, now int64) ([]write, []idkey.KeyID, error) {
+	var rest rosterdir.Snapshot
+	for i, k := range snap.Keys {
+		if k != rosterdir.NodeKey(f.node) {
+			rest.Keys, rest.Records = append(rest.Keys, k), append(rest.Records, snap.Records[i])
+		}
+	}
+	var writes []write
+	var keys []idkey.KeyID
+	for ok := true; ok; n, ok = evaluate(root, rest, writes, now).Node(f.node) {
+		sr, err := revocation(f, signer, &thalmeshv1.RevocationRecord{
+			KeyId: n.KeyID[:], NodeId: f.node, NatsUser: n.Record.GetNatsUser(), Mailbox: n.Record.GetMailbox(),
+		}, now)
+		if err != nil {
+			return nil, nil, err
+		}
+		w := write{rosterdir.RevokedKey(n.KeyID, signer.PublicKey().KeyID(), sr.GetRecord()), sr}
+		if slices.ContainsFunc(writes, func(x write) bool { return x.key == w.key }) {
+			return nil, nil, fmt.Errorf("node %s would stay valid on key %s after its revocation (see roster show)", f.node, n.KeyID)
+		}
+		writes = append(writes, w)
+		if !slices.Contains(keys, n.KeyID) {
+			keys = append(keys, n.KeyID)
+		}
+	}
+	if _, ok := evaluate(root, snap, writes, now).Node(f.node); ok { // what hubs hold: they delete nothing
+		return nil, nil, fmt.Errorf("node %s would stay valid on the hubs after its revocation (see roster show)", f.node)
+	}
+	return writes, keys, nil
 }

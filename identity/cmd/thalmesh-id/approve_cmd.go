@@ -126,6 +126,9 @@ func approveFinish(e env, f approveFlags, root roster.RootKey) error {
 	if err != nil {
 		return err
 	}
+	if err := noteInherited(e, root, rosterdir.Dir{Path: f.dir}, q.GetNodeId()); err != nil {
+		return err
+	}
 	fmt.Fprintf(e.stdout, "bundle %s\n", text(bundle))
 	return nil
 }

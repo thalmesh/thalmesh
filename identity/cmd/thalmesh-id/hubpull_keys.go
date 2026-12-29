@@ -31,8 +31,40 @@ func canonicalKey(sr *thalmeshv1.SignedRecord) (string, bool) {
 		var rv thalmeshv1.RevocationRecord
 		id, ok := recordKeyID(sr, &rv, rv.GetKeyId)
 		return rosterdir.RevokedKey(id, signer, sr.GetRecord()), ok
+	case thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM:
+		var c thalmeshv1.SchedulerClaim
+		if proto.Unmarshal(sr.GetRecord(), &c) != nil || !roster.ClaimFieldsOK(&c) {
+			return "", false
+		}
+		return rosterdir.ClaimKey(c.GetHostNodeId(), signer, c.GetSchedulerRole()), true
 	}
 	return "", false
+}
+
+// recordScope is the scope a record of a type that a pull stores names.
+func recordScope(sr *thalmeshv1.SignedRecord) (string, bool) {
+	var m interface {
+		proto.Message
+		GetScope() string
+	}
+	switch sr.GetType() {
+	case thalmeshv1.RecordType_RECORD_TYPE_SCOPE:
+		m = &thalmeshv1.ScopeRecord{}
+	case thalmeshv1.RecordType_RECORD_TYPE_ADMIN:
+		m = &thalmeshv1.AdminRecord{}
+	case thalmeshv1.RecordType_RECORD_TYPE_NODE:
+		m = &thalmeshv1.NodeRecord{}
+	case thalmeshv1.RecordType_RECORD_TYPE_REVOCATION:
+		m = &thalmeshv1.RevocationRecord{}
+	case thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM:
+		m = &thalmeshv1.SchedulerClaim{}
+	default:
+		return "", false
+	}
+	if proto.Unmarshal(sr.GetRecord(), m) != nil {
+		return "", false
+	}
+	return m.GetScope(), true
 }
 
 // recordKeyID decodes sr into m and reads its key_id field.

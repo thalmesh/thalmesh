@@ -19,6 +19,8 @@ type harness struct {
 	now     time.Time
 	devices int
 	hubs    fakeHubs
+	// approved is what the approver's last step printed in pair.
+	approved string
 }
 
 func (h *harness) run(stdin string, args ...string) (string, error) {
@@ -74,6 +76,7 @@ func (h *harness) pair(root, node, answer string, extra ...string) (string, erro
 		extra = append(extra, "--app-ws-url", "wss://"+node+".invalid:443")
 	}
 	out, err := h.run(answer+"\n", append(args, extra...)...)
+	h.approved = out
 	if err != nil {
 		return out, err
 	}

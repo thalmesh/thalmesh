@@ -43,6 +43,9 @@ func rosterShow(e env, args []string) error {
 			strings.ToLower(strings.TrimPrefix(n.Record.GetKind().String(), "DEVICE_KIND_")),
 			n.KeyID, n.Record.GetMailbox(), n.Record.GetRolesAllowed(), age)
 	}
+	for _, c := range r.Claims() {
+		fmt.Fprintf(w, "claim %s %s\n", c.HostNode, describeClaim(c, true))
+	}
 	for _, rv := range r.Revocations() {
 		fmt.Fprintf(w, "revoked %x node %q %s\n", rv.GetKeyId(), rv.GetNodeId(), rv.GetReason())
 	}
