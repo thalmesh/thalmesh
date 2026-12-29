@@ -84,8 +84,13 @@ public sealed class RosterMonotoneTests : IDisposable
             scope.NodeRecordBy("b", "node-a", Now - 400),
             scope.Revocation("root", scope.AdminA, string.Empty),
             scope.NewEpochRecord("node-a", Now - 100),
+            scope.Claim("b", "node-a", "dispatcher", 1),
+            scope.Claim("b", "node-a", "other-scheduler", 2),
+            scope.Claim("a", "node-a", "dispatcher", 3), // goes with admin a
         ]).ToList();
         var expected = Summary(RosterLoader.Load(scope.Root, all, Now).Roster);
+
+        Assert.EndsWith("|node-a=other-scheduler@2", expected);
 
         var random = new Random(4);
         for (var round = 0; round < 20; round++)
@@ -111,6 +116,19 @@ public sealed class RosterMonotoneTests : IDisposable
         Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [forged]));
     }
 
+    [Fact]
+    public async Task OnlyAnAdminMakesTheCopyKeepAClaim()
+    {
+        var (copy, rosters) = Fresh();
+        await copy.OfferAsync(RealScope.Scope, scope.Records);
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [scope.Claim("root", "node-a", "dispatcher", 1), scope.Claim("node-a", "node-a", "dispatcher", 1)]));
+        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.Claim("a", "node-a", "dispatcher", 1)]));
+        rosters.Reload(RealScope.Scope);
+
+        Assert.True(rosters.Verified(RealScope.Scope)!.TryGetClaim("node-a", out var claim));
+        Assert.Equal("dispatcher", claim.SchedulerRole);
+    }
+
     private static async Task<int> OfferEachAsync(RosterCopy copy, IEnumerable<SignedRecord> records)
     {
         var stored = 0;
@@ -124,7 +142,8 @@ public sealed class RosterMonotoneTests : IDisposable
 
     private static string Summary(ScopeRoster roster) => string.Join(";", roster.Nodes()
         .OrderBy(n => n.Record.NodeId, StringComparer.Ordinal)
-        .Select(n => n.Record.NodeId + "=" + n.KeyId + "/" + (roster.TryGetCurrentEpochKey(n.Record.NodeId, out var k) ? k.EpochKeyId.ToString() : "-")));
+        .Select(n => n.Record.NodeId + "=" + n.KeyId + "/" + (roster.TryGetCurrentEpochKey(n.Record.NodeId, out var k) ? k.EpochKeyId.ToString() : "-")))
+        + "|" + string.Join(";", roster.Claims().Select(c => c.HostNode + "=" + c.SchedulerRole + "@" + c.Epoch));
 
     private (RosterCopy Copy, IdentityRosters Rosters) Fresh()
     {

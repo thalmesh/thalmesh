@@ -103,6 +103,12 @@ internal sealed class RealScope : IDisposable
         RecordType.Revocation,
         new RevocationRecord { Scope = Scope, KeyId = ByteString.CopyFrom(key.Span), NodeId = node, Reason = RevocationReason.Compromised, RevokedAtUnixMs = 4_000 });
 
+    /// <summary>A scheduler claim for host, signed by "root", "a", "b" or a node.</summary>
+    public SignedRecord Claim(string signer, string host, string role, ulong epoch) => RosterRecords.Sign(
+        signer switch { "root" => root, "a" => admin, "b" => adminB, _ => identities[signer] },
+        RecordType.SchedulerClaim,
+        new SchedulerClaim { Scope = Scope, HostNodeId = host, SchedulerRole = role, Epoch = epoch, IssuedAtUnixMs = 4_000 });
+
     /// <summary>node's identity key (to sign records as that node in tests).</summary>
     public IdentityPrivateKey IdentityKey(string node) => identities[node];
 

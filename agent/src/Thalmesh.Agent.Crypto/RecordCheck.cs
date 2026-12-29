@@ -56,7 +56,7 @@ internal static class RecordCheck
                 return isRoot ? root.PublicKey : null;
             case RecordType.Revocation:
                 return isRoot ? root.PublicKey : named.Admins.GetValueOrDefault(signer);
-            case RecordType.Node:
+            case RecordType.Node or RecordType.SchedulerClaim:
                 return named.Admins.GetValueOrDefault(signer);
             case RecordType.EpochKey:
                 var epoch = EpochKeyRecord.Parser.ParseFrom(record.Record);
@@ -90,6 +90,7 @@ internal static class RecordCheck
         RecordType.Node => NodeRecord.Parser.ParseFrom(record.Record).Scope,
         RecordType.EpochKey => EpochKeyRecord.Parser.ParseFrom(record.Record).Scope,
         RecordType.Revocation => RevocationRecord.Parser.ParseFrom(record.Record).Scope,
+        RecordType.SchedulerClaim => SchedulerClaim.Parser.ParseFrom(record.Record).Scope,
         _ => string.Empty,
     };
 }

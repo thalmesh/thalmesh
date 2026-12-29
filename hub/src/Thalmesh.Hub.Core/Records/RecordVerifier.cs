@@ -9,7 +9,7 @@ namespace Thalmesh.Hub.Records;
 /// Verifies a roster record before the hub stores it, by the contract's rules (section 1.4): the ScopeRecord and
 /// AdminRecords under the pinned root; NodeRecords under a valid admin only; RevocationRecords under the root or a
 /// valid admin, never naming the root, with nats_user and mailbox matching the revoked NodeRecord; an EpochKeyRecord
-/// under the identity key of a valid NodeRecord of the same node, not from the future. Shapes are checked too, so a
+/// under the identity key of a valid NodeRecord of the same node, not from the future; a SchedulerClaim under a stored admin key. Shapes are checked too, so a
 /// stored record can always be rendered. Which stored records count is the identity library's decision, at evaluation.
 /// </summary>
 public sealed class RecordVerifier : IRecordVerifier
@@ -65,6 +65,7 @@ public sealed class RecordVerifier : IRecordVerifier
                 RecordType.Node => NodeRules.Verify(s, state, scope, this),
                 RecordType.EpochKey => VerifyEpoch(s, state),
                 RecordType.Revocation => RevocationRules.Verify(s, state, scope, this),
+                RecordType.SchedulerClaim => ClaimRules.Verify(s, state, scope, this),
                 _ => VerifyResult.No($"record type {s.Type} is not a roster record"),
             };
         }

@@ -13,8 +13,8 @@ namespace Thalmesh.Agent.Crypto;
 /// records count is decided by the identity library's loader over everything stored. A batch is checked in passes, so
 /// a record whose signer is named by a record later in the same batch is still stored. Offers of one scope run one
 /// at a time. Two bounds apply on top: records signed by a key with a counting root revocation are refused, and the
-/// ones that key signed itself are purged; an admin key may make the copy keep at most 1024 NodeRecords and 1024
-/// RevocationRecords (<see cref="SignerCap"/>). A record that cannot be written (bucket full, I/O) is logged and the
+/// ones that key signed itself are purged; an admin key may make the copy keep at most 1024 NodeRecords, 1024
+/// RevocationRecords and 1024 SchedulerClaims (<see cref="SignerCap"/>). A record that cannot be written (bucket full, I/O) is logged and the
 /// batch goes on, revocations first, so a full copy still takes the root revocation that lets it purge.
 /// The copy is the roster source of <see cref="IdentityRosters"/>.
 /// </summary>

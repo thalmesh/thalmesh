@@ -64,8 +64,9 @@ public sealed class RosterState
     /// <summary>The hex key ids that some stored NodeRecord names.</summary>
     public IEnumerable<string> NodeKeys => index.NodeKeys;
 
-    /// <summary>How many NodeRecords and RevocationRecords a signer (hex key id) has stored.</summary>
-    public (int Nodes, int Revocations) StoredBy(string signer) => (index.NodeRecordsBy(signer), index.RevocationsBy(signer));
+    /// <summary>How many NodeRecords, RevocationRecords and SchedulerClaims a signer (hex key id) has stored.</summary>
+    public (int Nodes, int Revocations, int Claims) StoredBy(string signer) =>
+        (index.NodeRecordsBy(signer), index.RevocationsBy(signer), index.ClaimsBy(signer));
 
     /// <summary>Every stored NodeRecord.</summary>
     public IEnumerable<(NodeRecord Record, SignedRecord Signed)> AllNodeRecords => Nodes.Values.Concat(ConflictNodes);
@@ -274,6 +275,9 @@ public sealed class RosterState
             case RecordType.Revocation:
                 RevocationRecords.Add((RevocationRecord.Parser.ParseFrom(s.Record), s));
                 index.AddRevocation(s);
+                break;
+            case RecordType.SchedulerClaim:
+                index.AddClaim(s); // evaluated from the verified records only
                 break;
         }
     }

@@ -28,6 +28,7 @@ public static class RosterRecordKey
                 RecordType.Node => NodeId(NodeRecord.Parser.ParseFrom(record.Record).NodeId, "node.", hash),
                 RecordType.EpochKey => NodeId(EpochKeyRecord.Parser.ParseFrom(record.Record).NodeId, "epoch.", hash),
                 RecordType.Revocation => "revoked." + Hex(RevocationRecord.Parser.ParseFrom(record.Record).KeyId) + "." + Hex(record.Signature?.KeyId ?? ByteString.Empty) + "." + RecordHash(record),
+                RecordType.SchedulerClaim => NodeId(SchedulerClaim.Parser.ParseFrom(record.Record).HostNodeId, "claim.", hash),
                 _ => null,
             };
         }

@@ -25,7 +25,7 @@ public sealed class RosterRecordKeyTests : IDisposable
     [Fact]
     public void EveryOtherKey_EndsInTheFirst16BytesOfTheSignedPartsHash()
     {
-        foreach (var record in scope.Records.Where(r => r.Type != Thalmesh.Messaging.V1.RecordType.Revocation))
+        foreach (var record in scope.Records.Append(scope.Claim("a", "node-a", "dispatcher", 1)).Where(r => r.Type != Thalmesh.Messaging.V1.RecordType.Revocation))
         {
             var input = new byte[1 + record.Record.Length + record.Signature.KeyId.Length];
             input[0] = (byte)record.Type;

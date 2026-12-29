@@ -6,13 +6,13 @@ namespace Thalmesh.Agent.Crypto;
 
 /// <summary>
 /// The bound per signer on what one copy keeps (contracts 3.3): an admin key without a root revocation may make it
-/// keep at most <see cref="PerType"/> NodeRecords and as many RevocationRecords (conflicts count; a twin of a stored
+/// keep at most <see cref="PerType"/> NodeRecords, as many RevocationRecords and as many SchedulerClaims (conflicts count; a twin of a stored
 /// record lands on its key and takes no place); the root has no cap. A record past the bound is refused with reason
 /// signer_cap. Scope and Admin records come from the root only, so no admin can add those at all.
 /// </summary>
 internal sealed class SignerCap
 {
-    /// <summary>The most NodeRecords, and separately RevocationRecords, one admin key may make a copy keep.</summary>
+    /// <summary>The most NodeRecords, and separately RevocationRecords and SchedulerClaims, one admin key may make a copy keep.</summary>
     public const int PerType = 1024;
 
     private readonly Dictionary<(KeyId Signer, RecordType Type), int> counts = [];
@@ -59,7 +59,7 @@ internal sealed class SignerCap
     }
 
     private (KeyId, RecordType)? Slot(SignedRecord record) =>
-        record.Type is RecordType.Node or RecordType.Revocation
+        record.Type is RecordType.Node or RecordType.Revocation or RecordType.SchedulerClaim
         && record.Signature is not null
         && KeyId.TryFromBytes(record.Signature.KeyId.Span, out var signer)
         && signer != root
