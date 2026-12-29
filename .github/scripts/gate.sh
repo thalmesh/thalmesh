@@ -11,7 +11,7 @@ if [ "$(result changes)" != success ]; then
   echo "::error::changes: $(result changes)"
   exit 1
 fi
-for job in identity-go identity-csharp identity-swift client-swift agent hub testbed-vet; do
+for job in identity-go identity-csharp swift agent hub testbed-vet; do
   r="$(result "$job")" w="$(wanted "$job")"
   echo "$job: $r (needed: $w)"
   case "$r/$w" in

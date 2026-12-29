@@ -1,6 +1,6 @@
 # CI
 
-`.github/workflows/ci.yml` runs the test suites of every component on GitHub-hosted runners: `ubuntu-latest` for Go and C#, `macos-latest` for Swift.
+`.github/workflows/ci.yml` runs the test suites of every component on GitHub-hosted runners: `ubuntu-latest` for Go and C#, `macos-15-intel` for Swift. The arm64 macOS runners (`macos-latest`) often never picked up a job; the job was cancelled after 15 minutes as "not acquired by a hosted runner". The Swift jobs switch to the newest release Xcode on the runner first (`.github/actions/xcode`): the image's default can be older than Swift 6.2, which swift-protobuf needs.
 
 - **When it runs:** on every pull request, on every push to `main`, and by hand (`gh workflow run ci.yml --repo thalmesh/thalmesh --ref <branch>`).
 - **What a run tests:** a pull request tests only the components its paths touch. A push to `main` and a manual run test everything.
@@ -16,14 +16,13 @@
 | `identity-csharp` | Linux | `identity/csharp` tests |
 | `agent` | Linux | `agent` tests, with nats-server |
 | `hub` | Linux | `hub` tests, with nats-server |
-| `identity-swift` | macOS | `swift test --filter ThalmeshIdentityTests` at the repository root (needs CryptoKit) |
-| `client-swift` | macOS | `swift test --filter ThalmeshClientTests` at the repository root, with nats-server; also runs when `identity/swift` or the root `Package.swift` changes |
+| `swift` | macOS | one job, two suites at the repository root, each only when the change needs it: `swift test --filter ThalmeshIdentityTests` (needs CryptoKit), and `swift test --filter ThalmeshClientTests` with nats-server (also when `identity/swift` or the root `Package.swift` changes) |
 | `gate` | Linux | One result over all jobs; the check to require |
 
 - **Tools.** Every tool is pinned by SHA-256 for macOS arm64, Linux x64 and Linux arm64:
   - the .NET SDK comes from `fetch-tools.sh` (in `hub/scripts` or `agent/scripts`; `fetch-tools.sh nats` fetches nats-server only);
   - the Go toolchain comes from `.github/scripts/fetch-go.sh`, with `GOTOOLCHAIN=local` so go never fetches another one. A bump of the `go` line in `identity/go.mod` or `test/integration/go.mod` needs the new version and hashes there; the script fails until then;
-  - every NATS test uses a pinned nats-server: from `fetch-tools.sh` (the Go `thalmesh-id` tests too), or from `client/swift/scripts/fetch-nats-server.sh` for client-swift.
+  - every NATS test uses a pinned nats-server: from `fetch-tools.sh` (the Go `thalmesh-id` tests too), or from `client/swift/scripts/fetch-nats-server.sh` for the client suite.
 - **No silent skips.** `.github/scripts/go-test.sh` and `dotnet-test.sh` fail when a test is skipped. `dotnet-test.sh` also fails when nats-server is missing, because some hub tests pass without running anything then.
 - **Path filter.** On a pull request, `.github/scripts/changed.sh` maps changed paths to jobs. The submodule, `.github`, `identity/testdata` and any path it does not know run everything. Markdown alone runs nothing.
 - **Gate.** It fails when a job fails, is cancelled, or is skipped although the change needs it.
