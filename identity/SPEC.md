@@ -195,7 +195,9 @@ output with `VerifyLease`.
 that are valid nodes, in its order), `HoldersAllowed(role)`,
 `IsAdmin(key_id)`, `IsRevoked(key_id)`, `Claim(node)` and `Claims()` (the
 scheduler claim of a host: role, epoch, conflict), and `Revocations()` (one
-record per revoked key, with what its signer says about the node, V4).
+record per revoked key, with what its signer says about the node, V4) and
+`RevocationNames(nats_user, mailbox)` (whether any valid revocation names one
+of them).
 
 ## 3. Epoch keys
 

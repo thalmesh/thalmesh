@@ -92,7 +92,7 @@ public struct Roster: Sendable {
         revoked[keyID] != nil
     }
 
-    /// The valid revocation records, ordered by key id.
+    /// The valid revocation records, one per revoked key, ordered by key id.
     public func revocations() -> [TMRevocationRecord] {
         revoked.keys.sorted().compactMap { revoked[$0] }
     }
