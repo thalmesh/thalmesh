@@ -7,8 +7,8 @@ namespace Thalmesh.Agent.Crypto.Leases;
 
 /// <summary>
 /// What this node knows about the role leases of its scopes. It answers at once from the last look at a hub, and keeps
-/// the highest lease it has seen per role in the bucket LEASES, so a restart does not forget it. A lease that cannot be
-/// written is kept in memory and reported.
+/// the highest lease it has seen per role in the bucket LEASES, so a restart does not forget it. A write that fails is
+/// reported and made again at the next look.
 /// </summary>
 public sealed class LeaseBook(IKvBucket bucket, TimeProvider clock, Action<string> warn)
 {
@@ -17,23 +17,27 @@ public sealed class LeaseBook(IKvBucket bucket, TimeProvider clock, Action<strin
 
     private readonly Dictionary<(string Scope, string Role), RoleMemory> roles = [];
     private readonly Lock gate = new();
-    private readonly SemaphoreSlim writes = new(1, 1);
 
-    /// <summary>Reads back the stored leases of a scope; those that no longer verify are left out.</summary>
+    /// <summary>Reads back what is stored for a scope; leases that no longer verify are left out.</summary>
     public async Task LoadAsync(ScopeRoster roster, CancellationToken ct)
     {
         await foreach (var entry in bucket.EntriesAsync(roster.Scope + ".", ct))
         {
             var role = entry.Key[(roster.Scope.Length + 1)..];
-            foreach (var record in Parse(entry.Value))
+            RosterChunk stored;
+            try
             {
-                if (LeaseReply.Read(record.ToByteArray(), role, roster, []).Lease is { } lease)
-                {
-                    lock (gate)
-                    {
-                        Memory(roster.Scope, role).Restore(lease);
-                    }
-                }
+                stored = RosterChunk.Parser.ParseFrom(entry.Value);
+            }
+            catch (InvalidProtocolBufferException)
+            {
+                continue;
+            }
+
+            var leases = stored.Records.Select(r => LeaseReply.Read(r.ToByteArray(), role, roster).Lease).OfType<SeenLease>().ToList();
+            lock (gate)
+            {
+                Memory(roster.Scope, role).Restore(leases, stored.Revision);
             }
         }
     }
@@ -44,32 +48,35 @@ public sealed class LeaseBook(IKvBucket bucket, TimeProvider clock, Action<strin
     /// </summary>
     public async Task<(LeaseVerdict Verdict, ulong NextEpoch)> ObserveAsync(string role, LeaseReply reply, ScopeRoster roster, CancellationToken ct)
     {
-        await writes.WaitAsync(ct);
+        RoleMemory memory;
+        lock (gate)
+        {
+            memory = Memory(roster.Scope, role);
+        }
+
+        await memory.Gate.WaitAsync(ct);
         try
         {
-            var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-            bool changed;
             LeaseVerdict verdict;
-            IReadOnlyList<SeenLease> highest;
+            ulong floor;
             lock (gate)
             {
-                var memory = Memory(roster.Scope, role);
-                changed = memory.Observe(reply.Lease, roster, now);
+                var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+                memory.Observe(reply.Lease, roster, now);
                 verdict = memory.Judge(roster, now);
-                highest = memory.Highest;
+                floor = memory.Floor;
             }
 
-            if (changed)
+            if (memory.Unsaved)
             {
-                await StoreAsync(roster.Scope + "." + role, highest, ct);
+                await StoreAsync(roster.Scope + "." + role, memory, ct);
             }
 
-            var top = highest.Count == 0 ? 0 : highest[0].Epoch;
-            return (verdict, Math.Min(Math.Max(top, reply.Epoch) + 1, reply.Epoch + MaxCatchUp));
+            return (verdict, Math.Min(Math.Max(floor, reply.Epoch) + 1, reply.Epoch + MaxCatchUp));
         }
         finally
         {
-            writes.Release();
+            memory.Gate.Release();
         }
     }
 
@@ -84,18 +91,6 @@ public sealed class LeaseBook(IKvBucket bucket, TimeProvider clock, Action<strin
         }
     }
 
-    private static IReadOnlyList<SignedRecord> Parse(byte[] value)
-    {
-        try
-        {
-            return RosterChunk.Parser.ParseFrom(value).Records;
-        }
-        catch (InvalidProtocolBufferException)
-        {
-            return [];
-        }
-    }
-
     private RoleMemory Memory(string scope, string role)
     {
         if (!roles.TryGetValue((scope, role), out var memory))
@@ -106,17 +101,20 @@ public sealed class LeaseBook(IKvBucket bucket, TimeProvider clock, Action<strin
         return memory;
     }
 
-    private async Task StoreAsync(string key, IReadOnlyList<SeenLease> leases, CancellationToken ct)
+    // The value is a RosterChunk: the leases as signed, and the floor as its revision. Called under the memory's gate,
+    // which alone changes it.
+    private async Task StoreAsync(string key, RoleMemory memory, CancellationToken ct)
     {
-        var value = new RosterChunk();
-        value.Records.AddRange(leases.Select(l => l.Record));
+        var value = new RosterChunk { Revision = memory.Floor };
+        value.Records.AddRange(memory.Highest.Select(l => l.Record));
         try
         {
             await bucket.PutAsync(key, value.ToByteArray(), ct);
+            memory.Unsaved = false;
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
-            warn("lease " + key + " not stored, a restart would forget it: " + e.Message);
+            warn("lease " + key + " not stored, a restart now would forget it: " + e.Message);
         }
     }
 }

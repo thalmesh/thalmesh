@@ -63,7 +63,7 @@ public sealed class LeaseGetTests : IDisposable
         await h.GetAsync();
         h.Store("node-a", 3);
         Assert.Equal(("node-b", 4UL), ((await h.GetAsync()).HolderNode, (await h.GetAsync()).Epoch));
-        h.Hub.Stored.Clear();
+        h.Hub.Clear();
         Assert.Equal("node-b", (await h.GetAsync()).HolderNode);
     }
 
@@ -128,6 +128,50 @@ public sealed class LeaseGetTests : IDisposable
     }
 
     [Fact]
+    public async Task ALeaseFromTheFuture_IsNotRemembered()
+    {
+        h.Store("node-b", 5, TimeSpan.FromDays(-365));
+        await h.GetAsync();
+        h.Restart();
+        await h.LoadAsync();
+        h.Store("node-a", 3);
+        Assert.Equal("node-a", (await h.GetAsync()).HolderNode);
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue, RoleLeaseState.Unknown)]
+    [InlineData(long.MinValue, RoleLeaseState.Expired)]
+    public async Task AnyRenewalTime_IsJudgedWithoutAnError(long renewedAt, RoleLeaseState state)
+    {
+        h.Hub.Set(LeaseHarness.Role, h.LeaseAt("node-b", 5, renewedAt));
+        Assert.Equal((state, null), ((await h.GetAsync()).State, h.Known));
+        Assert.Equal((state, null), ((await h.GetAsync()).State, h.Known));
+    }
+
+    [Fact]
+    public async Task ALeaseSignedWithTheHoldersOldKey_IsVoid()
+    {
+        h.Store("node-b", 4);
+        await h.GetAsync();
+        h.ReEnrolNodeB();
+        Assert.Null(h.Known);
+        Assert.Equal(RoleLeaseState.None, (await h.GetAsync()).State);
+    }
+
+    [Fact]
+    public async Task AFailedWrite_IsReportedAndMadeAgain()
+    {
+        h.Bucket.FailPuts = 1;
+        h.Store("node-b", 4);
+        await h.GetAsync();
+        Assert.Single(h.Warnings);
+        await h.GetAsync();
+        h.Restart();
+        await h.LoadAsync();
+        Assert.Equal("node-b", h.Known);
+    }
+
+    [Fact]
     public async Task TheRefresh_LooksUpEveryRole()
     {
         h.Store("node-b", 4);
@@ -139,11 +183,11 @@ public sealed class LeaseGetTests : IDisposable
     [Fact]
     public async Task ARecordThatIsNotThisRolesLease_IsNone()
     {
-        h.Hub.Stored[LeaseHarness.Role] = h.Real.Records[0];
+        h.Hub.Set(LeaseHarness.Role, h.Real.Records[0]);
         Assert.Equal(RoleLeaseState.None, (await h.GetAsync()).State);
         var other = h.Lease("node-b", 2).Clone();
         other.Signature.Value = ByteString.CopyFrom(new byte[64]);
-        h.Hub.Stored[LeaseHarness.Role] = other;
+        h.Hub.Set(LeaseHarness.Role, other);
         Assert.Equal(RoleLeaseState.None, (await h.GetAsync()).State);
     }
 }

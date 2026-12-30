@@ -9,33 +9,48 @@ namespace Thalmesh.Agent.Crypto.Leases;
 /// </summary>
 internal sealed class RoleMemory
 {
-    /// <summary>How long a lease stands without a renewal (contracts 3.3).</summary>
-    public static readonly TimeSpan Life = TimeSpan.FromMinutes(10);
-
-    /// <summary>How far a holder's clock may be ahead of this node's.</summary>
-    public static readonly TimeSpan Skew = TimeSpan.FromMinutes(2);
+    // How long a lease stands without a renewal, and how far a holder's clock may be ahead of this node's
+    // (contracts 3.3). Compared as doubles: the renewal time comes from another node and may be any number.
+    private const double LifeMs = 10 * 60 * 1000;
+    private const double SkewMs = 2 * 60 * 1000;
 
     private IReadOnlyList<SeenLease> current = [];
 
-    /// <summary>The leases at the highest epoch ever seen, one per holder.</summary>
+    /// <summary>The leases at the highest epoch ever seen, one per holder; void ones are left out.</summary>
     public IReadOnlyList<SeenLease> Highest { get; private set; } = [];
+
+    /// <summary>The highest epoch ever seen in a lease that verified, also when that lease is void now.</summary>
+    public ulong Floor { get; private set; }
+
+    /// <summary>Highest or Floor changed since they were last written to the bucket.</summary>
+    public bool Unsaved { get; set; }
+
+    /// <summary>One look at a time takes its answer in and writes it.</summary>
+    public SemaphoreSlim Gate { get; } = new(1, 1);
 
     /// <summary>
     /// Takes in what a hub answered. The highest lease ever seen counts beside the answer while it is younger than 10
-    /// minutes, so a hub that is behind cannot bring back an older holder. Returns true when Highest changed.
+    /// minutes, so a hub that is behind cannot bring back an older holder. A lease from the future is judged, but not
+    /// remembered: it would count until that time comes.
     /// </summary>
-    public bool Observe(SeenLease? answer, ScopeRoster roster, long nowMs)
+    public void Observe(SeenLease? answer, ScopeRoster roster, long nowMs)
     {
         var remembered = Highest.Where(l => l.Stands(roster)).ToList();
-        current = Top([.. remembered.Where(l => Age(l, nowMs) < Life), .. Only(answer)]);
-        var next = Top([.. remembered, .. Only(answer)]);
-        var changed = !next.SequenceEqual(Highest);
+        current = Top([.. remembered.Where(l => Age(l, nowMs) is >= -SkewMs and < LifeMs), .. Only(answer)]);
+        var kept = answer is not null && Age(answer, nowMs) >= -SkewMs ? answer : null;
+        var next = Top([.. remembered, .. Only(kept)]);
+        var floor = Math.Max(Floor, kept?.Epoch ?? 0);
+        Unsaved |= floor != Floor || !next.SequenceEqual(Highest);
         Highest = next;
-        return changed;
+        Floor = floor;
     }
 
-    /// <summary>Puts back a lease stored before a restart.</summary>
-    public void Restore(SeenLease lease) => current = Highest = Top([.. Highest, lease]);
+    /// <summary>Puts back what was stored before a restart.</summary>
+    public void Restore(IEnumerable<SeenLease> leases, ulong floor)
+    {
+        current = Highest = Top([.. leases]);
+        Floor = floor;
+    }
 
     /// <summary>Who holds the role by the last look, judged with the roster and the time of now.</summary>
     public LeaseVerdict Judge(ScopeRoster roster, long nowMs)
@@ -52,12 +67,12 @@ internal sealed class RoleMemory
         }
 
         var age = Age(top[0], nowMs);
-        return age < -Skew
+        return age < -SkewMs
             ? LeaseVerdict.Unknown // this clock or the holder's is wrong: nobody can say how old the lease is
-            : new LeaseVerdict(age < Life ? RoleLeaseState.Held : RoleLeaseState.Expired, top[0], top[0].Epoch);
+            : new LeaseVerdict(age < LifeMs ? RoleLeaseState.Held : RoleLeaseState.Expired, top[0], top[0].Epoch);
     }
 
-    private static TimeSpan Age(SeenLease lease, long nowMs) => TimeSpan.FromMilliseconds((double)nowMs - lease.RenewedAtMs);
+    private static double Age(SeenLease lease, long nowMs) => (double)nowMs - lease.RenewedAtMs;
 
     private static SeenLease[] Only(SeenLease? lease) => lease is null ? [] : [lease];
 

@@ -6,6 +6,7 @@ using Thalmesh.Agent.Crypto;
 using Thalmesh.Agent.Crypto.Leases;
 using Thalmesh.Agent.Host;
 using Thalmesh.Agent.Nats;
+using Thalmesh.Agent.Nats.Node;
 using Thalmesh.Agent.Tests.Crypto;
 using Thalmesh.Messaging.App.V1;
 using Thalmesh.Messaging.V1;
@@ -67,7 +68,7 @@ public sealed class RoleMailEndToEndTests
         var keys = new Dictionary<string, ScopeKeys> { [RealScope.Scope] = ScopeKeys.Load(scope.StateDir(node), RealScope.Scope) };
         var id = new IdentityParts(rosters, new IdentityEnvelopeCrypto(rosters, keys), keys);
         var runtime = await AgentRuntime.CreateAsync(connections, rosters, id.Crypto, TimeProvider.System, new AgentRuntimeOptions { Scopes = [RealScope.Scope], PassEvery = TimeSpan.FromMilliseconds(200) }, new StderrAgentLog(), ct);
-        await RoleLeaseBinding.AttachAsync(runtime, node, connections.Scopes, source, id, book, t => permissions.WaitAsync(t), TimeProvider.System, ct);
+        await RoleLeaseBinding.AttachAsync(runtime, node, connections.Scopes, id, book, [new RoleGrant(RealScope.Scope, Role)], t => permissions.WaitAsync(t), TimeProvider.System, ct);
         _ = Task.Run(() => runtime.RunAsync(ct), ct);
         var host = await mesh.ConnectAsync(node, "host", "_INBOX_host");
         await Until(async () => await AnswersAsync(host), node + " serves lease.get");

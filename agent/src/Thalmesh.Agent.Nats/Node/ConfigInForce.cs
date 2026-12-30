@@ -4,43 +4,58 @@ using System.Text.Json;
 namespace Thalmesh.Agent.Nats.Node;
 
 /// <summary>
-/// Waits until the node server runs the config this agent wrote. A reload is only a signal: a server that refuses the
-/// new config goes on with the old one, whose permissions may be wider. The server's /varz says when it last loaded
-/// its config; that has to be after writtenAt, the time of the agent's write.
+/// Waits until the node server runs with the local clients' permissions this agent gives them. A reload is only a
+/// signal: a server that refuses the new config goes on with the old one, whose permissions may be wider, and a server
+/// may run another file. So the config carries a tag made from the permissions, which the server shows in /varz once
+/// it has applied them. While the tag is missing, the server is asked to reload again every 30 s.
 /// </summary>
-public sealed class ConfigInForce(HttpClient http, string monitor, Func<DateTimeOffset?> writtenAt, TimeProvider clock, Action<string> warn)
+public sealed class ConfigInForce(HttpClient http, NodeServerSettings settings, IServerReloader reloader, TimeProvider clock, Action<string> warn)
 {
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan WarnAfter = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(30);
+    private readonly string tag = NodeConfigRenderer.PermissionsTag(settings);
 
-    /// <summary>Completes once the config is in force; warns once when that takes long.</summary>
+    /// <summary>Completes once the permissions are in force; warns once when that takes long.</summary>
     public async Task WaitAsync(CancellationToken ct)
     {
-        var started = clock.GetTimestamp();
+        var since = clock.GetTimestamp();
         var warned = false;
-        while (!await LoadedAsync(ct))
+        while (!await InForceAsync(ct))
         {
-            if (!warned && clock.GetElapsedTime(started) >= WarnAfter)
+            if (clock.GetElapsedTime(since) >= RetryEvery)
             {
-                warned = true;
-                warn("role.hold is not served: the node server has not loaded the agent's config");
+                since = clock.GetTimestamp();
+                if (!warned)
+                {
+                    warned = true;
+                    warn("role.hold is not served: the node server does not run with this agent's config");
+                }
+
+                await ReloadAsync(ct);
             }
 
             await Task.Delay(CheckEvery, clock, ct);
         }
     }
 
-    private async Task<bool> LoadedAsync(CancellationToken ct)
+    private async Task ReloadAsync(CancellationToken ct)
     {
-        if (writtenAt() is not { } written)
-        {
-            return false;
-        }
-
         try
         {
-            var doc = await http.GetFromJsonAsync("http://" + monitor + "/varz", LeafzJsonContext.Default.VarzDoc, ct);
-            return doc is not null && doc.ConfigLoadTime > written;
+            await reloader.ReloadAsync(ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
+        {
+            // No server to signal; asked again after the next wait.
+        }
+    }
+
+    private async Task<bool> InForceAsync(CancellationToken ct)
+    {
+        try
+        {
+            var doc = await http.GetFromJsonAsync("http://" + settings.Monitor + "/varz", LeafzJsonContext.Default.VarzDoc, ct);
+            return doc?.Tags?.Contains(tag, StringComparer.Ordinal) == true;
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {

@@ -147,7 +147,7 @@ internal sealed class RealScope : IDisposable
     public SignedRecord ClaimFor(string node, string mailbox, long enrolledAt = 2_000) => ClaimWithKey(node, mailbox, enrolledAt, out _);
 
     /// <summary>As <see cref="ClaimFor"/>, handing out the new identity key.</summary>
-    public SignedRecord ClaimWithKey(string node, string mailbox, long enrolledAt, out IdentityPrivateKey identity)
+    public SignedRecord ClaimWithKey(string node, string mailbox, long enrolledAt, out IdentityPrivateKey identity, params string[] roles)
     {
         identity = IdentityPrivateKey.Generate();
         var request = new JoinRequest
@@ -160,7 +160,7 @@ internal sealed class RealScope : IDisposable
             Mailbox = mailbox,
             DeviceNonce = ByteString.CopyFrom(new byte[16]),
         };
-        return ApproverRecords.NodeRecord(admin, request, new Grant([], [], [], enrolledAt));
+        return ApproverRecords.NodeRecord(admin, request, new Grant(roles, [], [], enrolledAt));
     }
 
     public void Dispose() => Directory.Delete(Dir, true);

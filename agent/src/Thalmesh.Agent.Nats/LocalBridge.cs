@@ -36,7 +36,9 @@ public sealed class LocalBridge(INatsConnection local, SendService send, OutboxS
         }.Concat((extra ?? []).Select(h => supervisor.KeepAsync("bridge " + h.Subject, t => ServeRawAsync(h, t), ct))));
 
     // An extra handler answers only reply subjects under its prefix; every other request is dropped and counted. With
-    // the inbox prefix of one client, only that client can read the answer.
+    // the inbox prefix of one client, only that client can read the answer. The reply check also guards the permissions:
+    // a client may make the server deliver LOCAL_IN messages to any subject, past its own publish permissions, but
+    // those never carry an _INBOX_ reply subject.
     private async Task ServeRawAsync(LocalHandler handler, CancellationToken ct)
     {
         if (handler.Ready is not null)
@@ -56,7 +58,7 @@ public sealed class LocalBridge(INatsConnection local, SendService send, OutboxS
             byte[] reply;
             try
             {
-                reply = await handler.Handle(msg.Subject, msg.Data ?? [], ct);
+                reply = await handler.Handle(msg.Data ?? [], ct);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {

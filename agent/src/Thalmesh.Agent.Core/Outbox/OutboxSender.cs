@@ -8,7 +8,6 @@ namespace Thalmesh.Agent.Outbox;
 public sealed partial class OutboxSender(
     OutboxStore store,
     IEnvelopePublisher publisher,
-    IAckAuthority authority,
     TimeProvider clock,
     OutboxOptions? options = null,
     IDeliveryEvents? events = null)
@@ -65,7 +64,7 @@ public sealed partial class OutboxSender(
 
     /// <summary>
     /// Applies an end-to-end ack from node for ids of scope. An id counts only when it is ours and node is its
-    /// addressee (or holds the role it was addressed to). Any ack from node is also its sign of life.
+    /// addressee. Any ack from node is also its sign of life.
     /// Returns how many entries the ack removed.
     /// </summary>
     public Task<int> AckAsync(string scope, string node, IEnumerable<string> ids, CancellationToken ct = default) => Locked(
@@ -74,7 +73,7 @@ public sealed partial class OutboxSender(
             var removed = 0;
             foreach (var id in ids)
             {
-                if (!cache.TryGetValue(OutboxEntry.KeyOf(scope, id), out var entry) || !MayAck(entry, node))
+                if (!cache.TryGetValue(OutboxEntry.KeyOf(scope, id), out var entry) || entry.AddressedTo != node)
                 {
                     counters.AcksRefused++;
                     continue;
@@ -188,14 +187,9 @@ public sealed partial class OutboxSender(
         }
     }
 
-    private bool MayAck(OutboxEntry entry, string node) =>
-        entry.AddressedTo.StartsWith("role:", StringComparison.Ordinal)
-            ? authority.HoldsRole(entry.Scope, entry.AddressedTo[5..], node)
-            : entry.AddressedTo == node;
-
     private async Task KickLockedAsync(string scope, string node, CancellationToken ct)
     {
-        foreach (var entry in cache.Values.Where(e => e.Scope == scope && e.Sent && !e.Once && MayAck(e, node)).ToList())
+        foreach (var entry in cache.Values.Where(e => e.Scope == scope && e.Sent && !e.Once && e.AddressedTo == node).ToList())
         {
             await SaveAsync(entry with { Resends = 0 }, ct);
             if (kick.Add(entry.Key))

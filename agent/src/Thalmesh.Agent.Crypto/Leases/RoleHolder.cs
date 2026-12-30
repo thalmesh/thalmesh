@@ -6,25 +6,26 @@ using Thalmesh.Messaging.V1;
 namespace Thalmesh.Agent.Crypto.Leases;
 
 /// <summary>
-/// Takes and renews the roles of this node in one scope, only when asked (contracts 2.4). Epoch 0 takes a role with a
-/// new epoch, also when this node holds it already; any other epoch renews exactly that lease while it is younger than
-/// 10 minutes. HELD is said only after a hub gave the signed lease back. Not for concurrent calls: the bridge handles
-/// one request after the other.
+/// Takes and renews one role for this node, only when asked (contracts 2.4). Epoch 0 takes the role with a new epoch,
+/// also when this node holds it already; any other epoch renews exactly that lease while it is younger than 10 minutes.
+/// HELD is said only after a hub gave the signed lease back. Not for concurrent calls: the bridge handles one request
+/// for a role after the other.
 /// </summary>
-public sealed class RoleHolder(ScopeLeases leases, LeaseSigner signer, ScopeKeys keys, string scope, string node)
+public sealed class RoleHolder(ScopeLeases leases, ScopeKeys keys, string scope, string node, string role, TimeProvider clock)
 {
-    /// <summary>The hubs' own role; the hub service holds it through lease.sign, no local client does.</summary>
-    public const string HubRole = "hub";
+    // Keeps the renewal times of one epoch rising. A take gets a new one: its epoch starts afresh, and the old one
+    // would refuse to sign for as long as the clock was once ahead.
+    private LeaseSigner? signer;
 
-    /// <summary>Handles one request for role.</summary>
-    public async Task<RoleHoldResult> HoldAsync(string role, ulong epoch, CancellationToken ct)
+    /// <summary>Handles one request.</summary>
+    public async Task<RoleHoldResult> HoldAsync(ulong epoch, CancellationToken ct)
     {
         if (leases.Roster is not { } roster)
         {
             return Answer(RoleHoldOutcome.NoAnswer, "no roster yet");
         }
 
-        if (!MayHold(roster, role))
+        if (!MayHold(roster))
         {
             return Answer(RoleHoldOutcome.NotAllowed, "this node's record does not allow the role");
         }
@@ -34,25 +35,27 @@ public sealed class RoleHolder(ScopeLeases leases, LeaseSigner signer, ScopeKeys
             return Answer(RoleHoldOutcome.NoAnswer, "no hub answered");
         }
 
-        return Refusal(look.Verdict, epoch) ?? await PutAsync(role, epoch == 0 ? look.NextEpoch : epoch, roster, ct);
+        return Refusal(look.Verdict, epoch) ?? await PutAsync(epoch == 0 ? look.NextEpoch : epoch, isNew: epoch == 0, roster, ct);
     }
 
     private static RoleHoldResult Answer(RoleHoldOutcome outcome, string reason) => new() { Outcome = outcome, Reason = reason };
 
     private static string Text(ulong epoch) => epoch.ToString(CultureInfo.InvariantCulture);
 
-    private bool MayHold(ScopeRoster roster, string role) =>
-        role != HubRole
+    // The hubs' own role is held by the hub service through lease.sign, never by a local client.
+    private bool MayHold(ScopeRoster roster) =>
+        role != LeaseSignService.HubRole
         && roster.TryGetNode(node, out var self)
         && self.KeyId == keys.Signer.PublicKey.KeyId
         && self.Record.RolesAllowed.Contains(role);
 
-    // Why the request cannot go on, or null.
+    // Why the request cannot go on, or null. A lease from the future stops only a renewal: a take goes above it, and the
+    // hub decides by its own clock whether the holder is still alive. Nobody could take the role otherwise.
     private RoleHoldResult? Refusal(LeaseVerdict verdict, ulong epoch)
     {
         switch (verdict.State)
         {
-            case RoleLeaseState.Unknown:
+            case RoleLeaseState.Unknown when epoch != 0:
                 return Answer(RoleHoldOutcome.NoAnswer, "the lease is from the future: a clock is wrong");
             case RoleLeaseState.Contested:
                 return Answer(RoleHoldOutcome.NotHeld, "two nodes hold epoch " + Text(verdict.Epoch));
@@ -66,8 +69,13 @@ public sealed class RoleHolder(ScopeLeases leases, LeaseSigner signer, ScopeKeys
 
     // Signs, stores and reads back. Only the lease read back decides: a lost reply to the put may hide a stored lease,
     // and the hub that took it may not be the one that answers next.
-    private async Task<RoleHoldResult> PutAsync(string role, ulong epoch, ScopeRoster roster, CancellationToken ct)
+    private async Task<RoleHoldResult> PutAsync(ulong epoch, bool isNew, ScopeRoster roster, CancellationToken ct)
     {
+        if (isNew || signer is null)
+        {
+            signer = new LeaseSigner(keys.Signer, scope, node, () => clock.GetUtcNow().ToUnixTimeMilliseconds());
+        }
+
         SignedRecord signed;
         try
         {

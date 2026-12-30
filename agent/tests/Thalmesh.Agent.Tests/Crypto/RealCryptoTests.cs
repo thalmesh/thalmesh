@@ -98,7 +98,7 @@ public sealed class RealCryptoTests : IDisposable
         var rosters = scope.RostersOf(node, clock, expectAllValid);
         var crypto = scope.CryptoOf(node, rosters);
         var publisher = new FakePublisher();
-        var outbox = new OutboxSender(new OutboxStore(new MemoryKvBucket("OUTBOX")), publisher, new Thalmesh.Agent.Identity.RosterAckAuthority(rosters), clock);
+        var outbox = new OutboxSender(new OutboxStore(new MemoryKvBucket("OUTBOX")), publisher, clock);
         var factory = new EnvelopeFactory(rosters, crypto, new SendCounter(new MemoryKvBucket("OUTBOX_SEQ")), clock);
         var delivery = new FakeDelivery();
         var receiver = new MailReceiver(rosters, crypto, new InboxStore(new MemoryKvBucket("INBOX")), new LaneStore(new MemoryKvBucket("LANES")), delivery, new AckBatcher(factory, publisher, clock), outbox, clock);

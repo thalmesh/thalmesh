@@ -3,7 +3,7 @@ using Thalmesh.Identity.Roster;
 namespace Thalmesh.Agent.Crypto.Leases;
 
 /// <summary>Reads the role leases of one scope from the hub into the <see cref="LeaseBook"/>.</summary>
-public sealed class ScopeLeases(string scope, IHubLeases hub, LeaseBook book, IdentityRosters rosters, IRosterSource source)
+public sealed class ScopeLeases(string scope, IHubLeases hub, LeaseBook book, IdentityRosters rosters)
 {
     /// <summary>How often every role of the scope is looked up, for mail to roles and for pulling a role's mailbox.</summary>
     public static readonly TimeSpan RefreshEvery = TimeSpan.FromSeconds(20);
@@ -23,7 +23,7 @@ public sealed class ScopeLeases(string scope, IHubLeases hub, LeaseBook book, Id
             return null;
         }
 
-        return await book.ObserveAsync(role, LeaseReply.Read(reply, role, roster, source.Records(scope)), roster, ct);
+        return await book.ObserveAsync(role, LeaseReply.Read(reply, role, roster), roster, ct);
     }
 
     /// <summary>Looks up every role that some valid node may hold; stops at the first one without an answer.</summary>

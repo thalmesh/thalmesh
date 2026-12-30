@@ -9,7 +9,7 @@ namespace Thalmesh.Agent.Crypto.Leases;
 public sealed class LeaseGetService(IReadOnlyDictionary<string, ScopeLeases> scopes)
 {
     /// <summary>The bridge handler.</summary>
-    public LocalHandler Handler => new(Subjects.LocalCtlLeaseGet, "_INBOX_", async (_, request, ct) => (await GetAsync(request, ct)).ToByteArray());
+    public LocalHandler Handler => new(Subjects.LocalCtlLeaseGet, "_INBOX_", async (request, ct) => (await GetAsync(request, ct)).ToByteArray());
 
     /// <summary>Handles one serialized RoleLeaseQuery.</summary>
     public async Task<RoleLease> GetAsync(byte[] request, CancellationToken ct)

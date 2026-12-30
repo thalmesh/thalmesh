@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Thalmesh.Messaging;
 
@@ -25,6 +26,7 @@ public static class NodeConfigRenderer
         Validate(s);
         var b = new StringBuilder();
         b.Append("server_name: ").Append(Q("node-" + s.Node)).Append('\n');
+        b.Append("server_tags: [").Append(Q(PermissionsTag(s))).Append("]\n");
         b.Append("listen: ").Append(Q(s.Listen)).Append('\n');
         b.Append("http: ").Append(Q(s.Monitor)).Append('\n');
         b.Append("pid_file: ").Append(Q(s.PidFile)).Append('\n');
@@ -33,11 +35,7 @@ public static class NodeConfigRenderer
         b.Append("accounts {\n  AGENT { jetstream: enabled, users: [ { nkey: ").Append(Q(s.AgentStateNKey)).Append(" } ] }\n");
         b.Append("  LOCAL {\n    jetstream: enabled\n    users: [\n");
         b.Append("      { nkey: ").Append(Q(s.AgentNKey)).Append(" }\n");
-        foreach (var client in s.Clients)
-        {
-            b.Append("      { nkey: ").Append(Q(client.NKey)).Append(", permissions: ").Append(ClientPermissions(client)).Append(" }\n");
-        }
-
+        b.Append(ClientUsers(s));
         b.Append("    ]\n  }\n");
         foreach (var scope in s.Scopes)
         {
@@ -62,6 +60,16 @@ public static class NodeConfigRenderer
         b.Append("  ]\n}\n");
         return b.ToString();
     }
+
+    /// <summary>
+    /// A tag that names the local clients and exactly the permissions the config gives them. The server shows it in
+    /// /varz, which tells whether it runs with them (<see cref="ConfigInForce"/>).
+    /// </summary>
+    public static string PermissionsTag(NodeServerSettings s) =>
+        "local-permissions-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ClientUsers(s))));
+
+    private static string ClientUsers(NodeServerSettings s) =>
+        string.Concat(s.Clients.Select(c => "      { nkey: " + Q(c.NKey) + ", permissions: " + ClientPermissions(c) + " }\n"));
 
     // The ctl subjects are listed one by one, never local.v1.ctl.>: the agent cannot tell who sent a request, so this
     // list is what keeps a client from taking a role it was not given (contracts 2.4).
