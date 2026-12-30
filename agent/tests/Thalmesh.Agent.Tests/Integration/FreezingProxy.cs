@@ -17,15 +17,18 @@ internal sealed class FreezingProxy : IDisposable
     private readonly CancellationTokenSource closed = new();
     private int pieces;
 
-    public FreezingProxy(int port, int serverPort, int freezeAt, Action frozen)
+    public FreezingProxy(int serverPort, int freezeAt, Action frozen)
     {
-        listener = new TcpListener(IPAddress.Loopback, port);
+        listener = new TcpListener(IPAddress.Loopback, 0);
         this.serverPort = serverPort;
         this.freezeAt = freezeAt;
         this.frozen = frozen;
         listener.Start();
         _ = AcceptAsync();
     }
+
+    /// <summary>The port it listens on. The system picks it at the bind, so nothing else can take it first.</summary>
+    public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
     public void Dispose()
     {

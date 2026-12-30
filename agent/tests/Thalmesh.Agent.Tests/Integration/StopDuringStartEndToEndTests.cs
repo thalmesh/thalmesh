@@ -52,10 +52,9 @@ public sealed class StopDuringStartEndToEndTests
     private static async Task<string> StartAndStopAtAsync(RealScope scope, int serverPort, int n)
     {
         using var stop = new CancellationTokenSource();
-        var port = NatsServerProcess.FreePort();
-        using var proxy = new FreezingProxy(port, serverPort, n, stop.Cancel);
+        using var proxy = new FreezingProxy(serverPort, n, stop.Cancel);
         var output = new StringWriter();
-        var config = await LoadAsync(scope, port);
+        var config = await LoadAsync(scope, proxy.Port);
 
         Assert.Equal(0, await AgentHost.RunAsync(config, output, stop.Token).WaitAsync(TimeSpan.FromSeconds(20)));
         return output.ToString().Trim();
