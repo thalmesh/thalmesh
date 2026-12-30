@@ -170,3 +170,18 @@ func TestThereIsNoFlagThatKeepsAll(t *testing.T) {
 		}
 	}
 }
+
+// --keep/--drop are refused when the signer is not the root, and unlisted
+// ids are refused.
+func TestKeepDropFlagRefusals(t *testing.T) {
+	h, root := setup(t)
+	addAdmin(t, h, "b.key")
+	addAdmin(t, h, "c.key")
+	c := idOf(t, h, "c.key")
+	if _, err := revokeAs(h, root, "b.key", c.String(), "--keep", c.String()); err == nil {
+		t.Fatal("--keep accepted with an admin as signer")
+	}
+	if _, err := revokeAs(h, root, "root.key", c.String(), "--drop", strings.Repeat("ab", 16)); err == nil {
+		t.Fatal("--drop of an unlisted id accepted")
+	}
+}

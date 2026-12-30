@@ -36,6 +36,7 @@ type planner struct {
 
 	keptNodes, droppedNodes   []string // the operator's node decisions
 	keptClaims, droppedClaims []string // the operator's claim decisions (host node ids)
+	keptRevs                  []keptRevocation
 }
 
 // revokeAdmin revokes an admin key (contracts 1.4, the revoke tool). It

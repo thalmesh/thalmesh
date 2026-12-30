@@ -63,6 +63,15 @@ func revocationsByContent(revs []*thalmeshv1.RevocationRecord) ([]string, map[st
 	return sortedIDs(byID), byID, nil
 }
 
+// onlyKnownFields refuses to keep a record with fields that this version of
+// the tool cannot show: an honest signer must not sign what nobody saw.
+func onlyKnownFields(flag, id string, record proto.Message) error {
+	if len(record.ProtoReflect().GetUnknown()) > 0 {
+		return fmt.Errorf("--%s %s: the record has fields that this version of thalmesh-id does not know and cannot show; use a newer version, or drop it", flag, id)
+	}
+	return nil
+}
+
 func sortedIDs[T any](byID map[string]T) []string {
 	var ids []string
 	for id := range byID {

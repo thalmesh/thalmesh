@@ -33,7 +33,9 @@ func adminDecision(f revokeFlags) decision {
 }
 
 // split returns the kept and the dropped ids of all, refusing an id that is
-// not listed, one both kept and dropped, and any id left undecided.
+// not listed, one both kept and dropped, and any id left undecided. The
+// drop-all flag drops what is not kept: an admin that goes on signing while
+// it is being revoked cannot hold the run up with records nobody named.
 func (d decision) split(all []string, what string) (kept, dropped []string, err error) {
 	if err := refuseUnlisted(d.keepFlag, d.keep, all); err != nil {
 		return nil, nil, err
@@ -44,7 +46,7 @@ func (d decision) split(all []string, what string) (kept, dropped []string, err 
 	var undecided []string
 	for _, id := range all {
 		k := slices.Contains(d.keep, id)
-		x := d.dropAll || slices.Contains(d.drop, id)
+		x := slices.Contains(d.drop, id) || d.dropAll && !k
 		switch {
 		case k && x:
 			return nil, nil, fmt.Errorf("%s is both kept and dropped", id)
@@ -101,6 +103,9 @@ func decideNodes(p *planner, nodes []*thalmeshv1.SignedRecord) ([]write, error) 
 	}
 	var out []write
 	for _, id := range kept {
+		if err := onlyKnownFields(d.keepFlag, id, byID[id]); err != nil {
+			return nil, err
+		}
 		rs, err := roster.Sign(k, thalmeshv1.RecordType_RECORD_TYPE_NODE, byID[id])
 		if err != nil {
 			return nil, err
@@ -137,7 +142,7 @@ func decideNodeRevocations(p *planner, revs []*thalmeshv1.RevocationRecord) ([]w
 	}
 	var out []write
 	for _, id := range kept {
-		w, err := reissue(byID[id], k)
+		w, err := p.keepRevocation(d.keepFlag, id, byID[id], k)
 		if err != nil {
 			return nil, err
 		}
@@ -150,9 +155,8 @@ func decideNodeRevocations(p *planner, revs []*thalmeshv1.RevocationRecord) ([]w
 // the root revokes it (they stop counting, V1 rule 2): kept ones are
 // re-issued by the root, dropped ones lapse. Whether the root already
 // revoked a key is decided by evaluation (a counting root revocation),
-// never by a storage key: a dropped one the root already revoked cannot
-// lapse, which is refused, saying what is stored; a kept one is reported
-// and not written again. Ids name the revocation (contentID).
+// never by a storage key: such a key stays revoked whatever is said here,
+// which is reported, and nothing is written for it. Ids name the revocation (contentID).
 func decideAdmins(p *planner, revs []*thalmeshv1.RevocationRecord) ([]write, error) {
 	d := adminDecision(p.f)
 	ids, byID, err := revocationsByContent(revs)
@@ -169,7 +173,7 @@ func decideAdmins(p *planner, revs []*thalmeshv1.RevocationRecord) ([]write, err
 	}
 	for _, id := range dropped {
 		if key := contentName(id); p.rootRevoked(key) {
-			return nil, fmt.Errorf("--drop %s: the root already revoked %s (a counting root revocation is stored, for instance from an earlier --keep run); it is permanent and --drop cannot undo it", id, key)
+			fmt.Fprintf(p.e.stdout, "note: %s stays revoked: the root already revoked it (for instance in an earlier --keep run), which is permanent\n", key)
 		}
 	}
 	var out []write
@@ -178,7 +182,7 @@ func decideAdmins(p *planner, revs []*thalmeshv1.RevocationRecord) ([]write, err
 			fmt.Fprintf(p.e.stdout, "note: %s is already revoked by the root; nothing to re-issue\n", key)
 			continue
 		}
-		w, err := reissue(byID[id], p.signer)
+		w, err := p.keepRevocation(d.keepFlag, id, byID[id], p.signer)
 		if err != nil {
 			return nil, err
 		}

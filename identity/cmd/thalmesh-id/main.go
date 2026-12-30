@@ -27,7 +27,8 @@ const usage = `usage: thalmesh-id <command> [flags]
                 [--keep-node ID@HASH]... [--drop-node ID@HASH]... [--drop-all-nodes]
                 [--keep-revocation KEYID@HASH]... [--drop-revocation KEYID@HASH]... [--drop-all-revocations]
                 [--keep-claim HOST=ROLE@EPOCH]... [--drop-claim HOST=ROLE@EPOCH]... [--drop-all-claims]
-                (a run with a decision missing changes nothing and lists the records to keep or drop, with their ids)
+                (a run with a decision missing changes nothing and lists the records to decide next, with their ids;
+                --drop-all... drops what no --keep... names)
                 [--allow-revive ID]... [--nats-seed FILE] [--ca FILE] [--offline-i-know]
   roster claim --dir D --scope S --root-pub HEX --admin-key A --host ID (--scheduler ROLE | --no-scheduler)
                 [--nats-seed FILE] [--ca FILE] [--offline-i-know] [--high-epoch-i-know]

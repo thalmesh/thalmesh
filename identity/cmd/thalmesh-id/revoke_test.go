@@ -199,8 +199,8 @@ func TestKeepThatRevivesIsRefused(t *testing.T) {
 }
 
 // R3-2: after a stopped --keep run, --drop cannot undo the stored root
-// revocation: refused, saying what is stored.
-func TestDropAfterStoppedKeepIsRefused(t *testing.T) {
+// revocation: the run says so, and C cannot be named as coming back.
+func TestDropAfterStoppedKeepCannotReviveTheAdmin(t *testing.T) {
 	h, root := setup(t)
 	addAdmin(t, h, "b.key")
 	addAdmin(t, h, "c.key")
@@ -224,12 +224,12 @@ func TestDropAfterStoppedKeepIsRefused(t *testing.T) {
 		}
 	}
 	_, err = revokeAs(h, root, "root.key", b.String(), "--drop", shown, "--allow-revive", c.String())
-	if err == nil || !strings.Contains(err.Error(), "the root already revoked") {
+	if err == nil || !strings.Contains(err.Error(), "does not make "+c.String()+" valid again") {
 		t.Fatalf("--drop after a stored keep: %v", err)
 	}
-	out, err := revokeAs(h, root, "root.key", b.String(), "--keep", shown)
-	if err != nil || !strings.Contains(out, "already revoked by the root") {
-		t.Fatalf("rerun with --keep: %v %q", err, out)
+	out, err := revokeAs(h, root, "root.key", b.String(), "--drop", shown)
+	if err != nil || !strings.Contains(out, c.String()+" stays revoked") || loadDir(t, h, root).IsAdmin(c) {
+		t.Fatalf("rerun with --drop: %v %q", err, out)
 	}
 }
 
@@ -267,21 +267,6 @@ func TestRecoveryKeepsOnlyChosenNodes(t *testing.T) {
 	}
 	if _, ok := r.Node("honest"); !ok {
 		t.Error("a kept node is not valid")
-	}
-}
-
-// --keep/--drop are refused when the signer is not the root, and unlisted
-// ids are refused.
-func TestKeepDropFlagRefusals(t *testing.T) {
-	h, root := setup(t)
-	addAdmin(t, h, "b.key")
-	addAdmin(t, h, "c.key")
-	c := idOf(t, h, "c.key")
-	if _, err := revokeAs(h, root, "b.key", c.String(), "--keep", c.String()); err == nil {
-		t.Fatal("--keep accepted with an admin as signer")
-	}
-	if _, err := revokeAs(h, root, "root.key", c.String(), "--drop", strings.Repeat("ab", 16)); err == nil {
-		t.Fatal("--drop of an unlisted id accepted")
 	}
 }
 
