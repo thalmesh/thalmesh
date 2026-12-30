@@ -184,7 +184,7 @@ func sendHeartbeat(t *testing.T, from *testbed.LocalClient, mark uint64) *thalme
 // signed with the key the roster names for the sender, and that the sender's agent sees the end-to-end ack.
 func deliverHeartbeat(t *testing.T, from, holder *testbed.LocalClient, mark uint64) {
 	t.Helper()
-	sent := sendHeartbeat(t, from, claimEpoch)
+	sent := sendHeartbeat(t, from, mark)
 	if sent.GetState() != thalmeshlocalv1.SendState_SEND_STATE_QUEUED {
 		t.Fatalf("mail to the role held by %s: want QUEUED, got %v", holder.Node.ID, sent)
 	}
