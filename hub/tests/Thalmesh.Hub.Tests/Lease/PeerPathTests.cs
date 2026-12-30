@@ -77,7 +77,7 @@ public sealed class PeerPathTests
         f.Server.Share = Share(new Before(other));
         await f.Server.Share.RefreshAsync();
         answer = await second.DecideElsewhereAsync(lease, "assistant", forwarded: false, CancellationToken.None);
-        Assert.Equal("hub-0 decides, not this hub; try again", answer?.Reason);
+        Assert.Equal("hub-p: hub-0 decides, not this hub; try again", answer?.Reason);
     }
 
     [Fact]
