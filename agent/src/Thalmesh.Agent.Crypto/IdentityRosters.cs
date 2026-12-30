@@ -6,9 +6,10 @@ namespace Thalmesh.Agent.Crypto;
 /// <summary>
 /// The verified rosters of this node's scopes (contracts 1.4, 1.5). Each reload loads the source's records through
 /// step 3's verifier against the pinned root; only what verifies is used, the rest is reported. A reload swaps the
-/// whole roster at once, so readers always see one consistent roster.
+/// whole roster at once, so readers always see one consistent roster. roleHolder names the node that holds a role by
+/// its lease; without it nobody holds any.
 /// </summary>
-public sealed class IdentityRosters(IReadOnlyList<RosterScope> scopes, IRosterSource source, TimeProvider clock, Func<string, string, string?>? roleHolder = null) : IRosters
+public sealed class IdentityRosters(IReadOnlyList<RosterScope> scopes, IRosterSource source, TimeProvider clock, Func<ScopeRoster, string, string?>? roleHolder = null) : IRosters
 {
     private readonly Dictionary<string, RosterScope> byScope = scopes.ToDictionary(s => s.Root.Scope, StringComparer.Ordinal);
     private readonly Dictionary<string, ScopeRoster> verified = new(StringComparer.Ordinal);

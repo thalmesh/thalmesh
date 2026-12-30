@@ -70,7 +70,7 @@ public static class RosterRecords
     }
 
     /// <summary>True when the record's signature names <paramref name="key"/>'s key id and verifies under it.</summary>
-    internal static bool VerifiedBy(SignedRecord record, IdentityPublicKey key)
+    public static bool VerifiedBy(SignedRecord record, IdentityPublicKey key)
     {
         if (!TrySignerId(record, out var id) || id != key.KeyId)
         {

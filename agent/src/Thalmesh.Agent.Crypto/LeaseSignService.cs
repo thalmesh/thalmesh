@@ -24,7 +24,7 @@ public sealed class LeaseSignService(IdentityRosters rosters, IReadOnlyDictionar
     private long refused;
 
     /// <summary>The bridge handler for local.v1.ctl.lease.sign.</summary>
-    public LocalHandler Handler => new(Subjects.LocalCtlLeaseSign, "_INBOX_" + HubClient + ".", (request, _) => Task.FromResult(Sign(request)));
+    public LocalHandler Handler => new(Subjects.LocalCtlLeaseSign, "_INBOX_" + HubClient + ".", (_, request, _) => Task.FromResult(Sign(request)));
 
     /// <summary>Signs a serialized LeaseRecord; an empty result means refused.</summary>
     public byte[] Sign(byte[] request)

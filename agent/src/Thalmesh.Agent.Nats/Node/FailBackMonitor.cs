@@ -25,6 +25,7 @@ public sealed class FailBackMonitor(NodeConfigFile config, ILeafStatus leafs, IH
     private readonly HashSet<string> linkBackPending = new(StringComparer.Ordinal);
     private readonly HubMatcher matcher = new(clock);
     private bool configPending = true;
+    private DateTimeOffset? configWrittenAt;
     private (int Attempts, int Succeeded) totals;
 
     /// <summary>Fail-back attempts made, and how many brought the leaf back.</summary>
@@ -35,6 +36,18 @@ public sealed class FailBackMonitor(NodeConfigFile config, ILeafStatus leafs, IH
             lock (gate)
             {
                 return totals;
+            }
+        }
+    }
+
+    /// <summary>When this agent first wrote the config and signalled the reload; null before that.</summary>
+    public DateTimeOffset? ConfigWrittenAt
+    {
+        get
+        {
+            lock (gate)
+            {
+                return configWrittenAt;
             }
         }
     }
@@ -249,8 +262,14 @@ public sealed class FailBackMonitor(NodeConfigFile config, ILeafStatus leafs, IH
         {
             configPending = true;
             await write();
+            var written = clock.GetUtcNow();
             await reloader.ReloadAsync(CancellationToken.None);
             configPending = false;
+            lock (gate)
+            {
+                configWrittenAt ??= written;
+            }
+
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)

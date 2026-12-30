@@ -32,9 +32,12 @@ public static class IdentityBinding
         return roots;
     }
 
-    /// <summary>The rosters, crypto and keys for this node, or null with the reason when something is missing.</summary>
+    /// <summary>
+    /// The rosters, crypto and keys for this node, or null with the reason when something is missing. roleHolder names
+    /// the node that holds a role.
+    /// </summary>
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    public static IdentityParts? TryCreate(AgentConfig config, IRosterSource source, TimeProvider clock, out string reason)
+    public static IdentityParts? TryCreate(AgentConfig config, IRosterSource source, TimeProvider clock, out string reason, Func<ScopeRoster, string, string?>? roleHolder = null)
     {
         var scopes = new List<RosterScope>();
         var keys = new Dictionary<string, ScopeKeys>(StringComparer.Ordinal);
@@ -51,7 +54,7 @@ public static class IdentityBinding
             keys[scope.Scope] = ScopeKeys.Load(config.StateDir, scope.Scope);
         }
 
-        var rosters = new IdentityRosters(scopes, source, clock);
+        var rosters = new IdentityRosters(scopes, source, clock, roleHolder);
         rosters.ReloadAll();
         reason = string.Empty;
         return new IdentityParts(rosters, new IdentityEnvelopeCrypto(rosters, keys), keys);

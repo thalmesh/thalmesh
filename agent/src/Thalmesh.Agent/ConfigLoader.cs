@@ -179,9 +179,12 @@ public static class ConfigLoader
         StoreDir = c.Under("server", "js"),
         AgentNKey = PublicOf(AgentSeedFile(c)),
         AgentStateNKey = PublicOf(AgentStateSeedFile(c)),
-        Clients = [.. c.Clients.Select(x => new LocalClientUser(x.Name, x.NKey ?? PublicOf(ClientSeedFile(c, x)), x.Durables ?? []))],
+        Clients = [.. c.Clients.Select(x => new LocalClientUser(x.Name, x.NKey ?? PublicOf(ClientSeedFile(c, x)), x.Durables ?? [], RolesOf(x)))],
         Scopes = [.. c.Scopes.Select(s => new NodeScopeLink(s.Scope, PublicOf(ScopeSeedFile(c, s)), s.HubLeafUrls, ReadSeed(LeafSeedFile(c, s)), s.CaFile))],
     };
+
+    private static List<RoleGrant> RolesOf(ClientConfig client) =>
+        [.. (client.Roles ?? []).SelectMany(s => s.Value.Select(role => new RoleGrant(s.Key, role)))];
 
     /// <summary>The agent's seed file in LOCAL.</summary>
     public static string AgentSeedFile(AgentConfig c) => c.AgentSeedFile ?? c.Under("local", "agent.nk");

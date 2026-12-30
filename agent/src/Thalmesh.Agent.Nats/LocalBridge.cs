@@ -35,10 +35,15 @@ public sealed class LocalBridge(INatsConnection local, SendService send, OutboxS
             supervisor.KeepAsync("bridge status", t => ServeAsync(Subjects.LocalCtlStatus, (_, _) => Task.FromResult<IMessage>(status()), t), ct),
         }.Concat((extra ?? []).Select(h => supervisor.KeepAsync("bridge " + h.Subject, t => ServeRawAsync(h, t), ct))));
 
-    // A handler for one client: it answers only reply subjects under that client's own inbox prefix, which only that
-    // client may subscribe to; every other request is dropped and counted.
+    // An extra handler answers only reply subjects under its prefix; every other request is dropped and counted. With
+    // the inbox prefix of one client, only that client can read the answer.
     private async Task ServeRawAsync(LocalHandler handler, CancellationToken ct)
     {
+        if (handler.Ready is not null)
+        {
+            await handler.Ready(ct);
+        }
+
         await foreach (var msg in local.SubscribeAsync<byte[]>(handler.Subject, cancellationToken: ct))
         {
             if (msg.ReplyTo is null || !msg.ReplyTo.StartsWith(handler.ReplyPrefix, StringComparison.Ordinal))
@@ -51,7 +56,7 @@ public sealed class LocalBridge(INatsConnection local, SendService send, OutboxS
             byte[] reply;
             try
             {
-                reply = await handler.Handle(msg.Data ?? [], ct);
+                reply = await handler.Handle(msg.Subject, msg.Data ?? [], ct);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {

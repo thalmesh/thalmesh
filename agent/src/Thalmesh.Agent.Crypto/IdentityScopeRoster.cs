@@ -6,9 +6,9 @@ namespace Thalmesh.Agent.Crypto;
 
 /// <summary>
 /// One verified scope roster in the shape the agent uses. Everything comes from records that verified against the
-/// scope's pinned root and are not revoked. The holder of a role comes from the lease (not yet wired: none).
+/// scope's pinned root and are not revoked. The holder of a role comes from the leases this node has seen.
 /// </summary>
-internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, Func<string, string, string?>? roleHolder) : IScopeRoster
+internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, Func<ScopeRoster, string, string?>? roleHolder) : IScopeRoster
 {
     public string Scope => roster.Scope;
 
@@ -27,7 +27,7 @@ internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, Func<
             ? new EpochPublicKey(roster.Scope, key.NodeId, key.EpochKeyId.Span.ToArray(), key.PublicKey, key.CreatedAtUnixMs)
             : null;
 
-    public RosterNode? RoleHolder(string role) => roleHolder?.Invoke(roster.Scope, role) is { } id ? Node(id) : null;
+    public RosterNode? RoleHolder(string role) => roleHolder?.Invoke(roster, role) is { } id ? Node(id) : null;
 
     private static RosterNode ToNode(NodeView node) =>
         new(node.Record.NodeId, node.Record.Mailbox, node.Record.Kind == DeviceKind.App, [.. node.Record.RolesAllowed]);
