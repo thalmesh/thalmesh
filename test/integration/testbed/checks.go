@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -194,4 +195,33 @@ func (b *Bed) ConsumerPending(h *Hub, mailbox string) (int, error) {
 		return 0, err
 	}
 	return int(info.NumPending) + info.NumAckPending, nil
+}
+
+// RoleMail says for each hub how much mail to a role it stores and what the role's consumer has handed out, for logs.
+func (b *Bed) RoleMail(role string) string {
+	var out []string
+	for _, id := range b.Scope.Hubs {
+		out = append(out, id+": "+b.roleMailOn(b.Hubs[id], role))
+	}
+	return strings.Join(out, "; ")
+}
+
+func (b *Bed) roleMailOn(h *Hub, role string) string {
+	nc, js, err := b.serviceJS(h)
+	if err != nil {
+		return err.Error()
+	}
+	defer nc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	c, err := js.Consumer(ctx, "MAIL", "role-"+role)
+	if err != nil {
+		return err.Error()
+	}
+	info, err := c.Info(ctx)
+	if err != nil {
+		return err.Error()
+	}
+	return fmt.Sprintf("%d handed out, %d not acked, %d handed out again, %d waiting",
+		info.Delivered.Consumer, info.NumAckPending, info.NumRedelivered, info.NumPending)
 }

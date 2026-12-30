@@ -21,6 +21,10 @@ const (
 	program    = "dispatch" // the local client on each of the three nodes
 )
 
+// mailWait is longer than the hubs' ack_wait of 60 s (contracts 3.2): a revocation closes every leaf link of the scope for
+// a moment, and mail that a hub handed out into a closing link comes again only after that time.
+const mailWait = 100 * time.Second
+
 // Two nodes may hold the role "dispatcher"; the third is a host that a claim makes follow that role. No host client.
 func roleBed(t *testing.T) (b *testbed.Bed, first, second, host *testbed.LocalClient) {
 	t.Helper()
@@ -49,7 +53,7 @@ func TestRoleMailReachesTheHolderOfTheLease(t *testing.T) {
 	expectOutcome(t, second, 0, thalmeshlocalv1.RoleHoldOutcome_ROLE_HOLD_OUTCOME_NOT_HELD)
 	expectNoGrant(t, b, first, epoch)
 	waitLease(t, host, thalmeshlocalv1.RoleLeaseState_ROLE_LEASE_STATE_HELD, planner)
-	deliverHeartbeat(t, host, first, 2)
+	deliverHeartbeat(t, b, host, first, 2)
 	expectNoMail(t, second)
 
 	again := takeRole(t, first)
@@ -74,7 +78,7 @@ func TestRoleMailReachesTheHolderOfTheLease(t *testing.T) {
 		t.Fatalf("a takeover must raise the epoch: %d after %d", after, again)
 	}
 	waitLease(t, host, thalmeshlocalv1.RoleLeaseState_ROLE_LEASE_STATE_HELD, standby)
-	deliverHeartbeat(t, host, second, 3)
+	deliverHeartbeat(t, b, host, second, 3)
 }
 
 func localClient(t *testing.T, b *testbed.Bed, node, name string) *testbed.LocalClient {
@@ -182,16 +186,20 @@ func sendHeartbeat(t *testing.T, from *testbed.LocalClient, mark uint64) *thalme
 
 // deliverHeartbeat sends one heartbeat to the role and checks that the holder's client gets exactly that one, once,
 // signed with the key the roster names for the sender, and that the sender's agent sees the end-to-end ack.
-func deliverHeartbeat(t *testing.T, from, holder *testbed.LocalClient, mark uint64) {
+func deliverHeartbeat(t *testing.T, b *testbed.Bed, from, holder *testbed.LocalClient, mark uint64) {
 	t.Helper()
 	sent := sendHeartbeat(t, from, mark)
 	if sent.GetState() != thalmeshlocalv1.SendState_SEND_STATE_QUEUED {
 		t.Fatalf("mail to the role held by %s: want QUEUED, got %v", holder.Node.ID, sent)
 	}
-	in, err := holder.Receive(60 * time.Second)
+	since := time.Now()
+	in, err := holder.Receive(mailWait)
 	if err != nil || in == nil {
-		t.Fatalf("%s holds the role and got no mail (%v)", holder.Node.ID, err)
+		phase, perr := from.Phase(sent.GetEnvelopeId())
+		t.Fatalf("%s holds the role and got no mail within %s (%v); the sender's agent says %s (%v); %s",
+			holder.Node.ID, mailWait, err, phase, perr, b.RoleMail(dispatcher))
 	}
+	t.Logf("mail to the role reached %s after %s; %s", holder.Node.ID, time.Since(since).Round(time.Millisecond), b.RoleMail(dispatcher))
 	msg, err := kinds.Decode(in.Body)
 	if err != nil {
 		t.Fatal(err)
