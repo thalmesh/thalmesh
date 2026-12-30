@@ -29,7 +29,9 @@ public sealed class LeaseStore
 
     /// <summary>
     /// The most epochs a lease read from another hub may go past what this store holds when that is nothing, or a lease
-    /// that is over or void. A hub that was away must be able to follow; a hostile hub must not reach the maximum.
+    /// that is over or void, and only for a lease renewed within the last 2 minutes: it is alive here afterwards, so
+    /// the next such step waits for the takeover time. A hub that was away must be able to follow; a hostile hub must
+    /// not reach the maximum.
     /// </summary>
     public const ulong MaxFollow = 1_000_000;
 
@@ -138,19 +140,20 @@ public sealed class LeaseStore
         }
 
         var held = 0ul;
-        var room = MaxFollow;
+        var room = l.RenewedAtUnixMs >= (clock.GetUtcNow() - RecordVerifier.Skew).ToUnixTimeMilliseconds() ? MaxFollow : MaxCatchUp;
         if (await GetAsync(l.Role, ct) is { } stored)
         {
             var cur = LeaseRecord.Parser.ParseFrom(stored.Record.Record);
             held = cur.Epoch;
             if (Stands(stored.Record, cur, roster))
             {
-                if (!Replaces(l, cur))
+                var sinceStored = age.Of(stored.Record, cur, stored.StoredAt);
+                if (!Replaces(l, cur, sinceStored))
                 {
                     return false;
                 }
 
-                room = age.Of(stored.Record, cur, stored.StoredAt) < Takeover ? MaxCatchUp : MaxFollow;
+                room = sinceStored < Takeover ? MaxCatchUp : room;
             }
         }
 
@@ -163,11 +166,12 @@ public sealed class LeaseStore
         return true;
     }
 
-    // A holder that is gone must not displace one that is alive, whatever its epoch.
-    private bool Replaces(LeaseRecord candidate, LeaseRecord current)
+    // A holder that is gone must not displace one that is alive, whatever its epoch. A stored lease renewed in the
+    // future (by a clock that was ahead) says nothing about its age, so there the time it is stored counts.
+    private bool Replaces(LeaseRecord candidate, LeaseRecord current, TimeSpan sinceStored)
     {
         var now = clock.GetUtcNow();
-        var over = LeaseAge.IsOver(current, now);
+        var over = HasPlausibleTime(current) ? LeaseAge.IsOver(current, now) : sinceStored >= Takeover;
         return LeaseAge.IsOver(candidate, now) == over ? LeaseOrder.Replaces(candidate, current) : over;
     }
 

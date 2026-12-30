@@ -33,6 +33,7 @@ public sealed class RoleLeaseShare
     private readonly TimeProvider clock;
     private readonly Action<string> log;
     private readonly ConcurrentDictionary<string, bool> reachable = new(StringComparer.Ordinal);
+    private volatile string waiting = string.Empty; // names the hubs whose roster is not here in full
     private volatile IReadOnlySet<string> decidable = new HashSet<string>(); // the roles read from every hub that answered
 
     /// <summary>
@@ -68,7 +69,7 @@ public sealed class RoleLeaseShare
     {
         if (!decidable.Contains(role))
         {
-            return Retry("this hub has not read the other hubs' leases of this role yet");
+            return Retry("this hub has not read this role from every other hub yet" + waiting);
         }
 
         foreach (var (hub, conns) in links.Targets().TakeWhile(t => t.Hub != links.Self).Where(t => reachable.ContainsKey(t.Hub)))
@@ -119,9 +120,16 @@ public sealed class RoleLeaseShare
         }
 
         var answered = await Task.WhenAll(others.Select(async t => (t.Hub, Read: await ReadAsync(t.Hub, t.Conns, roles, ct))));
-        if (answered.All(a => !a.Read || known.Contains(a.Hub)))
+        var behind = string.Join(", ", answered.Where(a => a.Read && !known.Contains(a.Hub)).Select(a => a.Hub));
+        var before = waiting;
+        waiting = behind.Length == 0 ? string.Empty : $" (it does not have the full roster of {behind})";
+        if (behind.Length == 0)
         {
             decidable = roles;
+        }
+        else if (waiting != before)
+        {
+            log($"role leases: the roster of {behind} is not here in full; roles not read before are not decided until it is");
         }
     }
 

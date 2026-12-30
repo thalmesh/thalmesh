@@ -219,6 +219,26 @@ public sealed class PeerPathTests
         Assert.True(decided.Ok, decided.Reason); // nobody else answered, so this hub decided
     }
 
+    [Fact]
+    public async Task ALeaseThatCannotBeTakenOverDoesNotStopTheRound()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        await using var fakes = new FakePeers();
+        var lease = f.Records.Lease("assistant", "node-n", 1, f.Clock.GetUtcNow().ToUnixTimeMilliseconds());
+        fakes.Answers("hub-0", _ => Google.Protobuf.MessageExtensions.ToByteArray(lease));
+        var tried = 0;
+        Task<bool> Merge(Messaging.V1.SignedRecord r, CancellationToken ct)
+        {
+            tried++;
+            throw new InvalidOperationException("the store failed");
+        }
+
+        var share = new RoleLeaseShare(LoopbackScope.Scope, fakes, () => f.Roster.Published, _ => true, Merge, f.Clock, _ => { });
+        await share.RefreshAsync();
+        Assert.Equal(1, tried);
+        Assert.Null(await share.DecideElsewhereAsync(lease, "assistant", forwarded: false, CancellationToken.None)); // it can decide
+    }
+
     // Holds every put back until it is released, and then does not answer it.
     private sealed class Slow(IPeerRequests peers, TaskCompletionSource asked, Task release) : IPeerRequests
     {

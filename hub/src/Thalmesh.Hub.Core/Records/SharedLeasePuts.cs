@@ -76,7 +76,7 @@ internal sealed class SharedLeasePuts(string scope, INatsConnection conn, Roster
         }
 
         var here = decided.Ok && await lease.GetAsync(l.Role, ct) is { } s ? LeaseRecord.Parser.ParseFrom(s.Record.Record) : null;
-        return !decided.Ok || (here?.HolderNode == l.HolderNode && here.Epoch >= l.Epoch)
+        return !decided.Ok || (here?.HolderNode == l.HolderNode && here.Epoch >= l.Epoch && here.RenewedAtUnixMs >= l.RenewedAtUnixMs)
             ? decided
             : Refused("accepted by the deciding hub, but this hub could not take the lease over; try again");
     }

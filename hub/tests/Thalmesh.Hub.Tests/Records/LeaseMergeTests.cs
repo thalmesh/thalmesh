@@ -44,6 +44,26 @@ public sealed class LeaseMergeTests
         Assert.True(await MergeAsync(f, store, Role, "node-v", 2)); // node-n's is void
         f.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.True(await MergeAsync(f, store, Role, "node-v", LeaseStore.MaxCatchUp + 100)); // the stored one is over
+
+        // Old leases must not carry the epoch far, one after the other: only one that is renewed now may.
+        f.Clock.Advance(TimeSpan.FromMinutes(13));
+        Assert.False(await MergeAsync(f, store, Role, "node-v", (3 * LeaseStore.MaxCatchUp), TimeSpan.FromMinutes(-12)));
+        Assert.True(await MergeAsync(f, store, Role, "node-v", 3 * LeaseStore.MaxCatchUp));
+    }
+
+    // node-n and the hub were two hours ahead. node-n is gone, and its lease has the higher epoch.
+    [Fact]
+    public async Task ALeaseRenewedInTheFutureGivesWayTenMinutesAfterItWasStored()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var state = await f.Roster.StateAsync();
+        var ahead = new FakeTimeProvider(f.Clock.GetUtcNow().AddHours(2));
+        var before = await StoreAsync(f, ahead);
+        Assert.Null(await before.PutAsync(f.Records.Scope, Lease(f, ahead, Role, "node-n", 5), state, f.Verifier));
+        var store = await StoreAsync(f, f.Clock);
+        Assert.False(await MergeAsync(f, store, Role, "node-v", 1));
+        f.Clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.True(await MergeAsync(f, store, Role, "node-v", 1));
     }
 
     [Fact]

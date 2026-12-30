@@ -138,7 +138,7 @@ public sealed class RoleLeaseShareTests
         await using var g = await HubGroup.StartAsync(("hub-1", order), ("hub-2", order));
         g.Behind.Add(("hub-1", "hub-2")); // hub-1 may not know every role yet
         await g.RoundAsync();
-        Assert.EndsWith("try again", (await g.PutAsync("hub-1", g.Lease("node-a", 1))).Reason, StringComparison.Ordinal);
+        Assert.EndsWith("(it does not have the full roster of hub-2); try again", (await g.PutAsync("hub-1", g.Lease("node-a", 1))).Reason, StringComparison.Ordinal);
         g.Behind.Clear();
         await g.RoundAsync();
         Assert.True((await g.PutAsync("hub-1", g.Lease("node-a", 1))).Ok);
