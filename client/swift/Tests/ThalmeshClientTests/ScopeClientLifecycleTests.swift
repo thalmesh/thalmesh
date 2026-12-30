@@ -33,12 +33,51 @@ final class ScopeClientLifecycleTests: XCTestCase {
         let f = try ScopeClientFixture()
         let outbox = f.outbox
         let clock = f.clock
-        await f.transport.setConnectHook { try? await outbox.resendDue(now: clock.now()) }
+        await f.transport.setConnectHook { try? await outbox.kickAll(now: clock.now()) }
         _ = try await f.client.send(chat, to: "node-a")
         let published = await f.transport.published
         XCTAssertEqual(published.count, 1)
-        let entries = try await outbox.store.entries(scope: "scope-a")
-        XCTAssertEqual(entries.first?.interval, Outbox.firstInterval, "the resend waits start with the first try")
+    }
+
+    func testAMessageThatNeverLeftGoesOutWhenANewClientStarts() async throws {
+        let store = InMemoryOutboxStore()
+        let killed = try ScopeClientFixture(outboxStore: store)
+        await killed.transport.failConnects(1)
+        await killed.transport.setFailing(true)
+        let id = try await killed.client.send(chat, to: "node-a")
+
+        let f = try ScopeClientFixture(outboxStore: store)
+        await f.client.start()
+        let sent = await f.eventually { await f.transport.published.count == 1 }
+        XCTAssertTrue(sent, "it must not wait for the resend interval")
+        let published = await f.transport.published
+        XCTAssertEqual(published.first?.msgID, id.lowerHex)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let later = await f.transport.published.count
+        XCTAssertEqual(later, 1, "once per start")
+        await f.client.stop()
+    }
+
+    func testAMessageToANodeRevokedDuringTheConnectIsNotPublished() async throws {
+        let f = try ScopeClientFixture()
+        let outbox = f.outbox
+        let revoked = try f.fixture.roster(revoked: ["node-a"])
+        await f.transport.setConnectHook { await outbox.setRoster(revoked) }
+        XCTAssertNil(revoked.node("node-a"))
+        _ = try await f.client.send(chat, to: "node-a")
+        let published = await f.transport.published
+        XCTAssertTrue(published.isEmpty)
+    }
+
+    func testAStoreThatFailsAfterFilingDoesNotMakeSendThrow() async throws {
+        let store = DyingOutboxStore()
+        let f = try ScopeClientFixture(outboxStore: store)
+        await store.allowWrites(2)  // the seq and the put
+        let id = try await f.client.send(chat, to: "node-a")
+        let filed = await store.inner.entry(scope: "scope-a", envelopeID: id)
+        XCTAssertNotNil(filed)
+        let counts = await f.outbox.counts
+        XCTAssertEqual(counts["store.failed"], 1)
     }
 
     func testAReconnectRepublishesQueuedEntriesAtOnce() async throws {

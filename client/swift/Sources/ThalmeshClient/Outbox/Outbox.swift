@@ -66,6 +66,14 @@ public actor Outbox {
     ///   up after its gap wait.
     @discardableResult
     public func send(_ body: TMBody, to node: String, now: Int64) async throws -> Data {
+        let id = try await file(body, to: node, now: now)
+        try await publishFiled(id, now: now)
+        return id
+    }
+
+    /// The first half of `send`: seals `body` and files it. Needs no link. If the process ends before
+    /// `publishFiled`, the next one publishes it with `kickUnpublished`, unless it is a once message.
+    func file(_ body: TMBody, to node: String, now: Int64) async throws -> Data {
         try sealer.check(body, to: node, roster: roster)
         var capped = body
         if body.once {
@@ -85,8 +93,19 @@ public actor Outbox {
             lastSent: now,
             interval: Self.firstInterval)
         try await store.put(entry)
-        try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
         return sealed.envelopeID
+    }
+
+    /// The second half of `send`: publishes a filed entry for the first time. Does nothing when a resend
+    /// published or dropped it while the caller connected, or when it expired or its node left the roster
+    /// meanwhile (`resendDue` drops it then).
+    func publishFiled(_ envelopeID: Data, now: Int64) async throws {
+        guard let entry = try await store.entry(scope: scope, envelopeID: envelopeID), entry.attempts == 0,
+            isLive(entry, now: now)
+        else {
+            return
+        }
+        try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
     }
 
     /// Publishes `entry` and records the attempt with one conditional store write, whether it worked or not,

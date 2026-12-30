@@ -22,7 +22,7 @@ extension Outbox {
     /// is known to be reachable again.
     public func kick(node: String, now: Int64) async throws {
         for entry in try await store.entries(scope: scope)
-        where entry.node == node && !entry.once && now - TMReceiverRules.skewMs <= entry.deadline {
+        where entry.node == node && !entry.once && isLive(entry, now: now) {
             try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
         }
     }
@@ -33,6 +33,20 @@ extension Outbox {
         for node in nodes.sorted() {
             try await kick(node: node, now: now)
         }
+    }
+
+    /// Publishes every resendable entry that no hub has confirmed yet, for the start of a client: the process
+    /// before it may have ended between filing a message and publishing it, or without a link.
+    public func kickUnpublished(now: Int64) async throws {
+        for entry in try await store.entries(scope: scope)
+        where entry.attempts == 0 && !entry.once && isLive(entry, now: now) {
+            try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
+        }
+    }
+
+    /// Whether an entry may still go out: not expired, and its node is in the roster.
+    func isLive(_ entry: OutboxEntry, now: Int64) -> Bool {
+        now - TMReceiverRules.skewMs <= entry.deadline && roster.node(entry.node) != nil
     }
 
     private func drop(_ entry: OutboxEntry, counter: String) async throws {
