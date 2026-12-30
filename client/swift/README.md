@@ -43,7 +43,7 @@ package keeps no second seal implementation. Both libraries are products of the
   it with `ThalmeshIdentity`'s `Sealer`; the client writes no crypto. The identity sender rules apply:
   `sent_at` above 0, expiry 0 or within `sent_at` plus 7 days.
 - `Outbox`, `OutboxStore`, `InMemoryOutboxStore`, `SQLiteOutboxStore`: `send` takes the lane's seq, seals, files the sealed bytes
-  and publishes; `resendDue` republishes the same bytes (waits 10 minutes, doubling to 6 hours) until the
+  and publishes (`ScopeClient.send` connects only after filing, so a kill before the publish loses no message but a `once` one); `resendDue` republishes the same bytes (waits 10 minutes, doubling to 6 hours) until the
   destination acks or the message expires; `kick` resends at once for a node that is back. `Outbox` is an
   `AckSink`, so pass it to the `Receiver` and the acks it receives settle the entries. `SQLiteOutboxStore` is
   the durable store: its own file (`outbox.sqlite`, next to the inbox's; `InboxStoreLocation.openOutbox`),

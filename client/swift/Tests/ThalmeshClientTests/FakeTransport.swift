@@ -19,6 +19,7 @@ actor FakeTransport: MailboxTransport {
     /// How long `fetch` waits when nothing is queued, in seconds (cancelling ends the wait).
     private var idleWait: TimeInterval = 0.01
     private var hook: (@Sendable () async -> Void)?
+    private var connectHook: (@Sendable () async -> Void)?
     private var requestHandler: (@Sendable (String, Data) async throws -> Data)?
     private var flushHook: (@Sendable () async -> Void)?
 
@@ -57,8 +58,14 @@ actor FakeTransport: MailboxTransport {
         events.filter { $0 == event }.count
     }
 
+    /// Runs in every `connect`, before it returns or throws.
+    func setConnectHook(_ value: (@Sendable () async -> Void)?) {
+        connectHook = value
+    }
+
     func connect() async throws {
         events.append("connect")
+        await connectHook?()
         if connectFailures > 0 {
             connectFailures -= 1
             throw ThalmeshClientError.noHubReachable(scope: "scope-a", cause: nil)

@@ -3,6 +3,7 @@ import Foundation
 extension ScopeClient {
     func run() async {
         var failures = 0
+        var isFirstTurn = true
         while !Task.isCancelled {
             do {
                 try await transport.connect()
@@ -12,7 +13,10 @@ extension ScopeClient {
                     kickPending = false
                     // A store error stops the pass; the periodic resend carries on later.
                     try? await outbox.kickAll(now: clock())
+                } else if isFirstTurn {
+                    try? await outbox.kickUnpublished(now: clock())
                 }
+                isFirstTurn = false
                 await periodic(quiet: quiet)
             } catch {
                 if Task.isCancelled {

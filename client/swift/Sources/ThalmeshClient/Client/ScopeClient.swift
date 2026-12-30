@@ -93,17 +93,26 @@ public actor ScopeClient {
     }
 
     /// Seals `body` for `node`, files it and publishes it; the loop resends it until it is acked. See `Outbox.send`.
-    /// It first tries to connect (nothing happens when a link exists). When that fails the message is still
-    /// filed and `send` returns normally: the outbox keeps it, and the loop republishes it as soon as the
-    /// link is back.
+    /// The message is filed first, so it survives when the app is killed while the client connects; then `send`
+    /// connects (nothing happens when a link exists) and publishes. When the connect fails `send` still returns
+    /// normally, and the loop republishes the message as soon as the link is back, also after a restart. It
+    /// throws only when the message was not filed. A `once` message is not sent again after a kill.
     @discardableResult
     public func send(_ body: TMBody, to node: String) async throws -> Data {
+        let id = try await outbox.file(body, to: node, now: clock())
         do {
             try await transport.connect()
         } catch {
             kickPending = true
         }
-        return try await outbox.send(body, to: node, now: clock())
+        do {
+            try await outbox.publishFiled(id, now: clock())
+        } catch {
+            // The store failed after the message was filed. An error would make the caller send it a second time.
+            await outbox.count("store.failed")
+            kickPending = true
+        }
+        return id
     }
 
     /// Hands a newer verified roster of the scope to the receiver, the outbox and the ack batcher.
