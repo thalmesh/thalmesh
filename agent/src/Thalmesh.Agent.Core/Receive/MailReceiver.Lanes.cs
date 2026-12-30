@@ -7,13 +7,18 @@ namespace Thalmesh.Agent.Receive;
 /// <summary>Lane order, delivery to LOCAL_IN, restart recovery and the periodic tick of <see cref="MailReceiver"/>.</summary>
 public sealed partial class MailReceiver
 {
+    // How often mail of a sender that is missing from the roster is looked at again, to drop what expired or was revoked.
+    private const long MissingSenderCheckMs = 60_000;
+
     private readonly Dictionary<string, LaneState> laneStates = new(StringComparer.Ordinal);
     private readonly HashSet<string> unorderedRetry = new(StringComparer.Ordinal);
     private bool loaded;
+    private long nextMissingSenderCheckMs;
 
     /// <summary>
     /// Run about once a second: releases what a gap held back once its wait is over (skipping the missing seqs),
-    /// delivers every lane from its head, retries unordered deliveries LOCAL_IN refused, and sends due acks.
+    /// delivers every lane from its head, retries unordered deliveries LOCAL_IN refused, and sends due acks. Mail of
+    /// a sender that is missing from the roster is looked at once a minute, and at once when the sender is back.
     /// </summary>
     public async Task TickAsync(CancellationToken ct = default)
     {
@@ -22,6 +27,12 @@ public sealed partial class MailReceiver
         {
             await LoadAsync(ct);
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            var checkMissing = now >= nextMissingSenderCheckMs;
+            if (checkMissing)
+            {
+                nextMissingSenderCheckMs = now + MissingSenderCheckMs;
+            }
+
             foreach (var lane in laneStates.Values)
             {
                 if (lane.Waiting.Count > 0)
@@ -29,12 +40,19 @@ public sealed partial class MailReceiver
                     lane.Release(lane.Tracker.Tick(now));
                 }
 
-                await DrainAsync(lane, ct);
+                if (checkMissing || !SenderMissing(lane.Scope, lane.Node))
+                {
+                    await DrainAsync(lane, ct);
+                }
             }
 
             foreach (var key in unorderedRetry.ToList())
             {
-                await DeliverUnorderedAsync(key, ct);
+                var parts = key.Split('.');
+                if (checkMissing || !SenderMissing(parts[0], parts[1]))
+                {
+                    await DeliverUnorderedAsync(key, ct);
+                }
             }
         }
         finally
@@ -120,9 +138,13 @@ public sealed partial class MailReceiver
         unorderedRetry.Remove(key);
     }
 
+    private bool SenderMissing(string scope, string node) => rosters.For(scope) is { } roster && roster.Node(node) is null;
+
     // Hands one filed Body to LOCAL_IN. Returns true when it is settled: delivered, or not to be delivered because it
     // expired meanwhile, its sender was revoked or enrolled again with another key since (contracts 1.8; rule 4 would
-    // refuse the old key's signature now), or its kind is unknown here (rule 10).
+    // refuse the old key's signature now), or its kind is unknown here (rule 10). False when LOCAL_IN refused it, or
+    // while its sender is missing without being revoked (contracts 2.5): the lane then waits, and it holds only that
+    // sender's mail.
     private async Task<bool> DeliverOneAsync(string key, InboxRecord record, CancellationToken ct)
     {
         var parts = key.Split('.');
@@ -133,8 +155,15 @@ public sealed partial class MailReceiver
             return true;
         }
 
-        if (rosters.For(parts[0])?.Node(parts[1]) is not { } sender)
+        var roster = rosters.For(parts[0]);
+        if (roster?.Node(parts[1]) is not { } sender)
         {
+            // A record without a key id cannot be told from one of a revoked sender.
+            if (roster is not null && record.SignerKeyId is not null && !roster.IsRevoked(record.SignerKeyId))
+            {
+                return false;
+            }
+
             Counters.Drop("sender revoked before delivery");
             return true;
         }

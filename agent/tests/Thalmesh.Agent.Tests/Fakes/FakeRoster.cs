@@ -8,6 +8,7 @@ internal sealed class FakeRoster(string scope, string self) : IScopeRoster, IRos
     private readonly List<RosterNode> nodes = [];
     private readonly Dictionary<string, EpochPublicKey> keys = [];
     private readonly Dictionary<string, string> holders = [];
+    private readonly HashSet<string> revoked = [];
 
     public string Scope => scope;
 
@@ -34,7 +35,14 @@ internal sealed class FakeRoster(string scope, string self) : IScopeRoster, IRos
         return this;
     }
 
-    /// <summary>Takes a node out, as a revocation does.</summary>
+    /// <summary>Revokes a node's identity key, which takes the node out.</summary>
+    public FakeRoster Revoked(string id)
+    {
+        revoked.Add(IdentityKeyOf(scope, id));
+        return Without(id);
+    }
+
+    /// <summary>Takes a node out without a revocation, as a conflict of two records does.</summary>
     public FakeRoster Without(string id)
     {
         nodes.RemoveAll(n => n.Id == id);
@@ -65,6 +73,8 @@ internal sealed class FakeRoster(string scope, string self) : IScopeRoster, IRos
     public IScopeRoster? For(string s) => s == scope ? this : Others.GetValueOrDefault(s);
 
     public RosterNode? Node(string id) => nodes.FirstOrDefault(n => n.Id == id);
+
+    public bool IsRevoked(string identityKeyId) => revoked.Contains(identityKeyId);
 
     public RosterNode? ByMailbox(string mailbox) => nodes.FirstOrDefault(n => n.Mailbox == mailbox);
 

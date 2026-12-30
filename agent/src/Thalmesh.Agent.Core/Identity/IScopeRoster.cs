@@ -15,6 +15,12 @@ public interface IScopeRoster
     /// <summary>A valid node by id.</summary>
     RosterNode? Node(string id);
 
+    /// <summary>
+    /// Whether a counting revocation names the identity key with this id (32 lower-case hex digits). A node can be
+    /// missing from the roster without it: two records conflict, or the admin that signed the node was revoked.
+    /// </summary>
+    bool IsRevoked(string identityKeyId);
+
     /// <summary>A valid node by mailbox id.</summary>
     RosterNode? ByMailbox(string mailbox);
 

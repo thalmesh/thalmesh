@@ -82,7 +82,7 @@ public sealed class SignerKeyTests
     }
 
     // Rewrites a stored record as an agent that did not know the field wrote it.
-    private static async Task DropFieldAsync(MemoryKvBucket bucket, string key, string field)
+    internal static async Task DropFieldAsync(MemoryKvBucket bucket, string key, string field)
     {
         var json = JsonNode.Parse((await bucket.GetAsync(key))!.Value)!.AsObject();
         Assert.True(json.Remove(field));

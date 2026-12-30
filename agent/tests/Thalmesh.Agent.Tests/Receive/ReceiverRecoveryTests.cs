@@ -106,7 +106,7 @@ public sealed class ReceiverRecoveryTests
         var e = await SeqsAsync(h, 1);
         h.Delivery.Down = true;
         await h.HandleAsync(e[0]);
-        h.Roster.Without("node-b");
+        h.Roster.Revoked("node-b");
         h.Delivery.Down = false;
         await h.TickAsync(TimeSpan.FromSeconds(1));
 
