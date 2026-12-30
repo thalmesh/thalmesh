@@ -29,6 +29,18 @@ final class ScopeClientLifecycleTests: XCTestCase {
         await f.client.stop()
     }
 
+    func testAMessageTheLoopSentWhileSendConnectsIsNotPublishedTwice() async throws {
+        let f = try ScopeClientFixture()
+        let outbox = f.outbox
+        let clock = f.clock
+        await f.transport.setConnectHook { try? await outbox.resendDue(now: clock.now()) }
+        _ = try await f.client.send(chat, to: "node-a")
+        let published = await f.transport.published
+        XCTAssertEqual(published.count, 1)
+        let entries = try await outbox.store.entries(scope: "scope-a")
+        XCTAssertEqual(entries.first?.interval, Outbox.firstInterval, "the resend waits start with the first try")
+    }
+
     func testAReconnectRepublishesQueuedEntriesAtOnce() async throws {
         let f = try ScopeClientFixture()
         _ = try await f.client.send(chat, to: "node-a")

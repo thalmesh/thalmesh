@@ -46,10 +46,13 @@ final class ScopeClientFixture {
     let client: ScopeClient
 
     /// `node-b` receives; `node-a` publishes an epoch key, so acks can be sealed to it.
-    init(timing: ScopeClientTiming = ScopeClientTiming(), inbox: any InboxStore = InMemoryInboxStore()) throws {
+    init(
+        timing: ScopeClientTiming = ScopeClientTiming(), inbox: any InboxStore = InMemoryInboxStore(),
+        outboxStore: any OutboxStore = InMemoryOutboxStore()
+    ) throws {
         roster = try fixture.roster(publishing: ["node-a"])
         let sealer = EnvelopeSealer(node: "node-b", signer: fixture.peer("node-b").signer)
-        outbox = Outbox(sealer: sealer, roster: roster, store: InMemoryOutboxStore(), transport: transport)
+        outbox = Outbox(sealer: sealer, roster: roster, store: outboxStore, transport: transport)
         let receiver = Receiver(
             mailbox: fixture.receiver.mailbox, roster: roster, keys: fixture.keys, store: inbox,
             sink: sink, ackSink: outbox)
