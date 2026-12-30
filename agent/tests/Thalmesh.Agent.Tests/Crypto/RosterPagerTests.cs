@@ -28,6 +28,22 @@ public sealed class RosterPagerTests
     }
 
     [Fact]
+    public async Task AGetThatEndsBelowItsLastRevision_Fails()
+    {
+        var get = RosterPager.GetAsync(
+            (after, _) => Task.FromResult((after == 0 ? new RosterChunk { More = true, Revision = 5000 } : new RosterChunk { Revision = 300 }).ToByteArray()),
+            new FakeTimeProvider(),
+            CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await foreach (var _ in get)
+            {
+            }
+        });
+    }
+
+    [Fact]
     public async Task AGetPastTenMinutes_IsStopped()
     {
         var clock = new FakeTimeProvider();

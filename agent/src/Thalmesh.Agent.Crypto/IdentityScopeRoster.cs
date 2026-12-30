@@ -7,8 +7,9 @@ namespace Thalmesh.Agent.Crypto;
 /// <summary>
 /// One verified scope roster in the shape the agent uses. Everything comes from records that verified against the
 /// scope's pinned root and are not revoked. The holder of a role comes from the leases this node has seen.
+/// claimsKnown: the roster holds everything a hub returned since the agent started, so a missing claim means none.
 /// </summary>
-internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, Func<ScopeRoster, string, string?>? roleHolder) : IScopeRoster
+internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, bool claimsKnown, Func<ScopeRoster, string, string?>? roleHolder) : IScopeRoster
 {
     public string Scope => roster.Scope;
 
@@ -17,6 +18,10 @@ internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, Func<
     public IReadOnlyList<string> Hubs => [.. roster.Hubs().Select(h => h.Record.NodeId)];
 
     public IReadOnlyList<RosterNode> Nodes => [.. roster.Nodes().Select(ToNode)];
+
+    public IReadOnlyList<RosterClaim>? Claims => claimsKnown && roster.ScopeRecord is not null
+        ? [.. roster.Claims().Select(c => new RosterClaim(c.HostNode, c.SchedulerRole, c.Epoch, c.Conflict))]
+        : null;
 
     public RosterNode? Node(string id) => roster.TryGetNode(id, out var node) ? ToNode(node) : null;
 
@@ -30,5 +35,5 @@ internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, Func<
     public RosterNode? RoleHolder(string role) => roleHolder?.Invoke(roster, role) is { } id ? Node(id) : null;
 
     private static RosterNode ToNode(NodeView node) =>
-        new(node.Record.NodeId, node.Record.Mailbox, node.Record.Kind == DeviceKind.App, [.. node.Record.RolesAllowed]);
+        new(node.Record.NodeId, node.Record.Mailbox, node.Record.Kind == DeviceKind.App, [.. node.Record.RolesAllowed], node.KeyId.ToString());
 }

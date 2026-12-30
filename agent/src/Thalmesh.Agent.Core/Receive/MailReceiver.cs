@@ -40,7 +40,7 @@ public sealed partial class MailReceiver(
         try
         {
             await LoadAsync(ct);
-            var (body, reject) = Check(subject, data);
+            var (body, signerKeyId, reject) = Check(subject, data);
             if (body is null)
             {
                 Counters.Drop(reject);
@@ -54,7 +54,7 @@ public sealed partial class MailReceiver(
             }
 
             await outbox.SignOfLifeAsync(body.Scope, body.Node, ct);
-            return await FileAsync(body, ct);
+            return await FileAsync(body, signerKeyId, ct);
         }
         finally
         {
@@ -62,13 +62,13 @@ public sealed partial class MailReceiver(
         }
     }
 
-    // Rules 1-7 and the subject checks; returns the Body or the reason to drop it.
-    private (Body? Body, string Reject) Check(string subject, byte[] data)
+    // Rules 1-7 and the subject checks; returns the Body with the key that signed it, or the reason to drop it.
+    private (Body? Body, string SignerKeyId, string Reject) Check(string subject, byte[] data)
     {
         var mail = MailSubject.Parse(subject);
         if (mail is null)
         {
-            return (null, "bad subject");
+            return Drop("bad subject");
         }
 
         Envelope envelope;
@@ -78,45 +78,49 @@ public sealed partial class MailReceiver(
         }
         catch (Google.Protobuf.InvalidProtocolBufferException)
         {
-            return (null, "malformed");
+            return Drop("malformed");
         }
 
         if (envelope.Header is null || envelope.Header.SchemaMajor != 1)
         {
-            return (null, "schema");
+            return Drop("schema");
         }
 
         var roster = rosters.For(mail.Scope);
         if (envelope.Header.Scope != mail.Scope || roster is null)
         {
-            return (null, "scope");
+            return Drop("scope");
         }
 
         var opened = crypto.Open(envelope, mail.Scope);
         if (opened.Body is null)
         {
-            return (null, opened.Reject);
+            return Drop(opened.Reject);
         }
 
         var body = opened.Body;
         if (!Tokens.IsValidName(body.Lane))
         {
-            return (null, "bad lane");
+            return Drop("bad lane");
         }
 
         if (opened.SignerNode != body.Node)
         {
-            return (null, "signer is not body.node");
+            return Drop("signer is not body.node");
         }
 
         if (!DestinationMatches(body.Destination, mail, roster))
         {
-            return (null, "destination");
+            return Drop("destination");
         }
 
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-        return ReceiverRules.Expired(body.SentAtUnixMs, body.ExpiresAtUnixMs, now) ? (null, "expired") : (body, string.Empty);
+        return ReceiverRules.Expired(body.SentAtUnixMs, body.ExpiresAtUnixMs, now)
+            ? Drop("expired")
+            : (body, opened.SignerKeyId, string.Empty);
     }
+
+    private static (Body? Body, string SignerKeyId, string Reject) Drop(string reason) => (null, string.Empty, reason);
 
     private static bool DestinationMatches(Destination? destination, MailSubject mail, IScopeRoster roster) => destination?.TargetCase switch
     {
@@ -143,7 +147,7 @@ public sealed partial class MailReceiver(
         await outbox.AckAsync(body.Scope, body.Node, ack.EnvelopeIds.Select(id => Convert.ToHexStringLower(id.Span)), ct);
     }
 
-    private async Task<ReceiveOutcome> FileAsync(Body body, CancellationToken ct)
+    private async Task<ReceiveOutcome> FileAsync(Body body, string signerKeyId, CancellationToken ct)
     {
         var id = body.EnvelopeId.ToByteArray();
         var key = InboxStore.Key(body.Scope, body.Node, Convert.ToHexStringLower(id));
@@ -167,6 +171,7 @@ public sealed partial class MailReceiver(
             Lane = body.Lane,
             Seq = body.Unordered ? 0 : body.Seq,
             DeadlineMs = ReceiverRules.Deadline(body.SentAtUnixMs, body.ExpiresAtUnixMs),
+            SignerKeyId = signerKeyId,
             Body = body.ToByteArray(),
         };
         if (!await inbox.FileAsync(key, record, ct))

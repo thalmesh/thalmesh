@@ -8,6 +8,9 @@ internal sealed class FakeDelivery : ILocalDelivery
 {
     public List<Body> Delivered { get; } = [];
 
+    /// <summary>The signer key id handed over with each delivered Body.</summary>
+    public List<string> SignerKeyIds { get; } = [];
+
     public bool Down { get; set; }
 
     /// <summary>When set, a delivery throws this (a crash or a broken connection).</summary>
@@ -16,7 +19,7 @@ internal sealed class FakeDelivery : ILocalDelivery
     /// <summary>When set, deliveries beyond this many are refused.</summary>
     public int? AcceptOnly { get; set; }
 
-    public Task<bool> DeliverAsync(string scope, string kind, string senderNode, string idHex, byte[] body, CancellationToken ct)
+    public Task<bool> DeliverAsync(string scope, string kind, string senderNode, string signerKeyId, string idHex, byte[] body, CancellationToken ct)
     {
         if (Throw is not null)
         {
@@ -31,6 +34,7 @@ internal sealed class FakeDelivery : ILocalDelivery
         var parsed = Body.Parser.ParseFrom(body);
         Assert.Equal((scope, kind, senderNode, idHex), (parsed.Scope, parsed.Kind, parsed.Node, Convert.ToHexStringLower(parsed.EnvelopeId.Span)));
         Delivered.Add(parsed);
+        SignerKeyIds.Add(signerKeyId);
         return Task.FromResult(true);
     }
 
