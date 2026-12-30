@@ -8,12 +8,13 @@ import XCTest
 final class LoginRetryTests: TransportTestCase {
     /// A transport whose first `refusals` opens are refused; `tries` counts the opens.
     private func transport(
-        _ config: ScopeConfig, pauses: [TimeInterval], refusals: Int, tries: Counter
+        _ config: ScopeConfig, pauses: [TimeInterval], refusals: Int, tries: Counter,
+        refusal: any Error & Sendable = NatsError.ServerError.authorizationViolation
     ) throws -> NatsMailboxTransport {
         let transport = try NatsMailboxTransport(config: config, loginPauses: pauses) { url, config in
             tries.increment()
             if tries.value <= refusals {
-                throw NatsError.ServerError.authorizationViolation
+                throw refusal
             }
             return try await HubLink.open(url: url, config: config)
         }
@@ -33,6 +34,32 @@ final class LoginRetryTests: TransportTestCase {
         let current = await transport.connectedHub
         XCTAssertEqual(current, preferred.url)
         XCTAssertEqual(tries.value, 2)
+    }
+
+    /// A reload can also close the connection of a valid login without an error text.
+    func testAConnectionClosedDuringTheLoginIsTriedAgain() async throws {
+        let user = try HubUser.make()
+        let hub = try await startedHub(users: [user])
+        let tries = Counter()
+        let transport = try transport(
+            config(hubs: [hub.url], user: user), pauses: [0.01], refusals: 1, tries: tries,
+            refusal: NatsError.ConnectError.io(NatsError.ClientError.connectionClosed))
+        try await transport.connect()
+        XCTAssertEqual(tries.value, 2)
+    }
+
+    func testAPauseEndsWithTheLinkOfAnotherConnect() async throws {
+        let user = try HubUser.make()
+        let hub = try await startedHub(users: [user])
+        let tries = Counter()
+        let transport = try transport(
+            config(hubs: [hub.url], user: user), pauses: [3], refusals: 1, tries: tries)
+        let first = Task { try await transport.connect() }
+        let tried = await eventually { tries.value == 1 }
+        XCTAssertTrue(tried)
+        try await transport.connect()
+        try await first.value
+        XCTAssertEqual(tries.value, 2, "the first connect opened a second link")
     }
 
     /// The hub's own refusal, not a made-up one.
@@ -82,7 +109,7 @@ final class LoginRetryTests: TransportTestCase {
         let tries = Counter()
         let transport = try transport(
             config(hubs: [deadHub().url, deadHub().url], user: HubUser.make()),
-            pauses: [1], refusals: .max, tries: tries)
+            pauses: [3], refusals: .max, tries: tries)
         let connecting = Task { try await transport.connect() }
         let tried = await eventually { tries.value == 1 }
         XCTAssertTrue(tried)

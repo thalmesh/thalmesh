@@ -61,7 +61,10 @@ public actor NatsMailboxTransport: MailboxTransport {
                 throw ThalmeshClientError.notConnected
             }
             do {
-                try await adopt(openRetryingLogin(url, started: started), started: started)
+                guard let opened = try await openRetryingLogin(url, started: started) else {
+                    return
+                }
+                try await adopt(opened, started: started)
                 return
             } catch is CancellationError {
                 throw CancellationError()
@@ -83,20 +86,40 @@ public actor NatsMailboxTransport: MailboxTransport {
         throw ThalmeshClientError.noHubReachable(scope: config.scope, cause: lastError.map { "\($0)" })
     }
 
-    /// Opens a link to `url`; after "Authorization Violation", and only then, again after each of `loginPauses`.
-    /// Throws the refusal of the last try. Cancelling ends a pause at once; after a `close()` no further try starts.
-    private func openRetryingLogin(_ url: URL, started: Int) async throws -> HubLink {
+    /// Opens a link to `url`; after a refused login, and only then, again after each of `loginPauses`. Throws the error
+    /// of the last try. Nil when another `connect()` installed a link during a pause. Cancelling ends a pause at once;
+    /// after a `close()` no further try starts.
+    private func openRetryingLogin(_ url: URL, started: Int) async throws -> HubLink? {
         for pause in loginPauses {
             do {
                 return try await opener(url, config)
-            } catch NatsError.ServerError.authorizationViolation {
+            } catch where Self.isRefusedLogin(error) {
                 try await Task.sleep(nanoseconds: sleepNanoseconds(pause))
                 if generation != started {
                     throw ThalmeshClientError.notConnected
                 }
+                if link != nil {
+                    return nil
+                }
             }
         }
         return try await opener(url, config)
+    }
+
+    /// What a login gets that meets a reload: "Authorization Violation", or the connection closed without a word.
+    /// A hub that nobody listens on gives another error.
+    static func isRefusedLogin(_ error: Error) -> Bool {
+        switch error {
+        case NatsError.ServerError.authorizationViolation:
+            return true
+        case NatsError.ConnectError.io(let cause):
+            if case NatsError.ClientError.connectionClosed = cause {
+                return true
+            }
+            return false
+        default:
+            return false
+        }
     }
 
     /// Installs `opened` as the link, or closes it when the connect was cancelled, `close()` ran meanwhile or
