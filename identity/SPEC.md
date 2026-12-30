@@ -366,6 +366,13 @@ produces. All byte strings are lowercase hex.
   differs from the challenge; signed by another admin; node record by
   another admin; changed after signing; no or only some hub records; node
   record for another key) with the verdict and, for the good one, the hubs.
+- `hubca/hubca.json`: certificates for the hub CA check of pairing step 6 and
+  whether each is accepted. Accepted is a version 3 certificate in strict DER
+  (shortest lengths and integers, single-byte tags, nothing after it), with a
+  serial that is not negative, the same signature algorithm inside and
+  outside, no extension twice and basicConstraints with cA TRUE. An EC key is
+  an uncompressed point on a named curve: P-224, P-256, P-384 or P-521;
+  parameters written out are refused. The signatures are fillers.
 - `seal/seal.json`: seal cases for every bucket and the unreachable gaps
   (inputs, randoms, the body signature, the header AAD and the exact
   envelope bytes); refusals (sender rules, too large, the 64K varint hole);

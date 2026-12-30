@@ -13,6 +13,7 @@ func Files() map[string]any {
 		filepath.Join("sas", "sas.json"):           SASVectors(),
 		filepath.Join("seal", "seal.json"):         SealVectors(),
 		filepath.Join("epoch", "deletion.json"):    EpochVectors(),
+		filepath.Join("hubca", "hubca.json"):       HubCAVectors(),
 		filepath.Join("keyfiles", "expected.json"): KeyFilesVectors(),
 	}
 }

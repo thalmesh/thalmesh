@@ -29,9 +29,6 @@ final class HubCAPemTests: XCTestCase {
         refused(HubCAFixtures.leaf)
         refused(HubCAFixtures.noConstraints)
         refused(HubCAFixtures.ca + "\n" + HubCAFixtures.leaf)
-        refused(HubCAFixtures.duplicateTrueFalse)
-        refused(HubCAFixtures.duplicateFalseTrue)
-        refused(HubCAFixtures.version1WithExtensions)
     }
 
     /// The layout cases Go's `encoding/pem` and the C# check decide this way; the Swift check must agree, or a
