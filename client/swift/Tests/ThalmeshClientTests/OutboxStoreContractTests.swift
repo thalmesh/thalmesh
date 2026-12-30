@@ -23,6 +23,14 @@ class OutboxStoreContractTests: XCTestCase {
         XCTAssertEqual(found, filed)
     }
 
+    func testAnEntryWithoutTheNodesKeyStaysWithoutIt() async throws {
+        let store = try await makeStore()
+        let filed = outboxTestEntry(1, nodeKeyID: nil)
+        try await store.put(filed)
+        let found = try await store.entry(scope: filed.scope, envelopeID: filed.envelopeID)
+        XCTAssertEqual(found, filed)
+    }
+
     func testPutReplacesTheEntryOfTheSameScopeAndID() async throws {
         let store = try await makeStore()
         try await store.put(outboxTestEntry(1))

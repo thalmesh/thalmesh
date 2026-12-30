@@ -42,8 +42,8 @@ public actor Outbox {
         self.transport = transport
     }
 
-    /// Swaps in a newer verified roster of the same scope (another scope is ignored). Entries for a node that
-    /// left it are dropped by the next `resendDue`.
+    /// Swaps in a newer verified roster of the same scope (another scope is ignored). Entries for a node whose key
+    /// was revoked are dropped by the next `resendDue`; those for a node that is missing for another reason wait.
     public func setRoster(_ newRoster: Roster) {
         if newRoster.scope == scope {
             roster = newRoster
@@ -86,6 +86,7 @@ public actor Outbox {
             scope: scope,
             envelopeID: sealed.envelopeID,
             node: node,
+            nodeKeyID: roster.node(node)?.keyID.bytes,
             subject: sealed.subject,
             payload: sealed.payload,
             deadline: sealed.deadline,

@@ -8,6 +8,8 @@ public struct OutboxEntry: Equatable, Sendable {
     public let envelopeID: Data
     /// The destination node.
     public let node: String
+    /// The key id of the destination's identity key when it was sealed; nil in an entry an older version filed.
+    public let nodeKeyID: Data?
     /// The subject to publish on.
     public let subject: String
     /// The sealed envelope bytes; every resend sends exactly these.
@@ -25,12 +27,13 @@ public struct OutboxEntry: Equatable, Sendable {
 
     /// Creates an entry.
     public init(
-        scope: String, envelopeID: Data, node: String, subject: String, payload: Data, deadline: Int64,
-        once: Bool, lastSent: Int64, attempts: Int = 0, interval: Int64
+        scope: String, envelopeID: Data, node: String, nodeKeyID: Data?, subject: String, payload: Data,
+        deadline: Int64, once: Bool, lastSent: Int64, attempts: Int = 0, interval: Int64
     ) {
         self.scope = scope
         self.envelopeID = envelopeID
         self.node = node
+        self.nodeKeyID = nodeKeyID
         self.subject = subject
         self.payload = payload
         self.deadline = deadline
