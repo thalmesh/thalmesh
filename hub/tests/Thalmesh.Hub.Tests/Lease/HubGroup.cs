@@ -116,8 +116,9 @@ internal sealed class HubGroup : IAsyncDisposable
 
     private List<SignedRecord> NodeRecords(IEnumerable<string> hubs)
     {
-        var all = hubs.Select(h => (Id: h, Role: "hub")).Concat([("node-a", Role), ("node-b", Role)]);
-        return [.. all.Select(n => Records.NodeRecord(n.Id, n.Id.Replace("-", string.Empty, StringComparison.Ordinal).PadRight(16, 'x'), TestKey.Create().Public, n.Role))];
+        SignedRecord Node(string id, string role) =>
+            Records.NodeRecord(id, id.Replace("-", string.Empty, StringComparison.Ordinal).PadRight(16, 'x'), TestKey.Create().Public, role);
+        return [.. hubs.Select(h => Node(h, "hub")), Node("node-a", Role), Node("node-b", Role)];
     }
 
     private async Task AddHubAsync(string hub, string[] order, List<SignedRecord> nodes)
