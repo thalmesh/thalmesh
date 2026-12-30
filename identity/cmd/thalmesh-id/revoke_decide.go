@@ -171,8 +171,14 @@ func decideAdmins(p *planner, revs []*thalmeshv1.RevocationRecord) ([]write, err
 	if err != nil {
 		return nil, err
 	}
+	noted := map[string]bool{} // one look and one note per key, however many revocations of it there are
 	for _, id := range dropped {
-		if key := contentName(id); p.rootRevoked(key) {
+		key := contentName(id)
+		if noted[key] {
+			continue
+		}
+		noted[key] = true
+		if p.rootRevoked(key) {
 			fmt.Fprintf(p.e.stdout, "note: %s stays revoked: the root already revoked it (for instance in an earlier --keep run), which is permanent\n", key)
 		}
 	}

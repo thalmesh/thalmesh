@@ -50,7 +50,7 @@ func (p *planner) checkKeptRevocations(plan []write) error {
 			}
 		}
 		if !evaluate(p.root, snap, writes, p.now).IsRevoked(key) {
-			return fmt.Errorf("--%s %s: this revocation would not count (its node id, NATS user or mailbox do not match the revoked key's node record); drop it, and revoke the node with roster revoke --node if it is to go", kept.flag, kept.id)
+			return fmt.Errorf("--%s %s: this revocation would not count (its node id, NATS user or mailbox do not match the node record of that key here). If this run is offline, run it with the hubs first: a record may be missing here. Otherwise drop it, and revoke the key anew if it is to stay out", kept.flag, kept.id)
 		}
 	}
 	return nil
