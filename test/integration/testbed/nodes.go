@@ -23,13 +23,14 @@ type Node struct {
 	Member        *Member
 	Port, Monitor int
 	Server, Agent *Proc
-	hubHost       bool // the node of a hub host: its local client is the hub service
+	hubHost       bool         // the node of a hub host: its local client is the hub service
+	extra         []ClientSpec // its local clients besides the host client
 }
 
-func newNode(id, dir string, ports []int) (*Node, error) {
-	n := &Node{ID: id, Dir: dir, Port: ports[0], Monitor: ports[1]}
-	n.Member = &Member{ID: id, Kind: kindNode, State: dir}
-	return n, nil
+func newNode(spec NodeSpec, dir string, ports []int) *Node {
+	n := &Node{ID: spec.ID, Dir: dir, Port: ports[0], Monitor: ports[1], extra: spec.Clients}
+	n.Member = &Member{ID: spec.ID, Kind: kindNode, State: dir, Roles: spec.Roles}
+	return n
 }
 
 // URL is the node server's client listener on loopback.
@@ -68,12 +69,21 @@ func (b *Bed) writeNodeFiles(n *Node) error {
 	return b.runDotnet(filepath.Join(n.Dir, "render.log"), b.Tools.Agent, "render-config", n.configPath())
 }
 
-// clients are the local clients of the node's agent: the host client, or on a hub host only the hub service.
+// clients are the local clients of the node's agent: the host client and the spec's extra ones, or on a hub host only
+// the hub service.
 func (n *Node) clients() []map[string]any {
 	if n.hubHost {
 		return []map[string]any{{"name": "hub"}}
 	}
-	return []map[string]any{{"name": "host", "durables": hostDurables}}
+	out := []map[string]any{{"name": "host", "durables": hostDurables}}
+	for _, c := range n.extra {
+		client := map[string]any{"name": c.Name}
+		if len(c.Roles) > 0 {
+			client["roles"] = map[string][]string{ScopeName: c.Roles}
+		}
+		out = append(out, client)
+	}
+	return out
 }
 
 // StartNodeServer starts (or restarts, keeping its store) the node's server and waits for its leaf.
@@ -129,7 +139,12 @@ func (b *Bed) waitEpochKeys() error {
 				keyed[r.GetNode()] = r.GetHasEpochKey()
 			}
 			last = fmt.Sprint(keyed)
-			return keyed[NodeA] && keyed[NodeB] && keyed[AppOne]
+			for id := range b.Nodes {
+				if !keyed[id] {
+					return false
+				}
+			}
+			return keyed[AppOne]
 		})
 		if !ok {
 			return fmt.Errorf("agent %s has no epoch key for every member: %s", n.ID, last)

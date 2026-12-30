@@ -21,7 +21,7 @@ import (
 var putOrder = []thalmeshv1.RecordType{
 	thalmeshv1.RecordType_RECORD_TYPE_SCOPE, thalmeshv1.RecordType_RECORD_TYPE_ADMIN,
 	thalmeshv1.RecordType_RECORD_TYPE_NODE, thalmeshv1.RecordType_RECORD_TYPE_EPOCH_KEY,
-	thalmeshv1.RecordType_RECORD_TYPE_REVOCATION,
+	thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION,
 }
 
 // Records are the roster folder's records, signers before what they sign.

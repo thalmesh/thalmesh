@@ -1,13 +1,14 @@
 # Integration testbed
 
-One place where the Thalmesh pieces meet. The testbed runs the real components together on loopback on one Mac
+One place where the Thalmesh pieces meet. The testbed runs the real components together on loopback on one machine
 and proves the whole path, from one node's local client to another node's local client and to an app:
 
 - two **hubs** (`h1` preferred, `h2` for failover), each a nats-server and the hub service (`thalmesh-hub run`). The
   service stores the roster, renders and reloads the server's config, keeps MAIL and the mailbox consumers, closes the
   leaf links after a revocation, and copies the other hub's roster every minute;
-- two **node servers** (`node-a`, `node-b`), leafed to both hubs, each configured by its **node agent**
+- **node servers** (`node-a` and `node-b`, or those a scenario names), leafed to both hubs, each configured by its **node agent**
   (`thalmesh-agent`), which also runs the fail-back to the preferred hub;
+- local clients that a scenario drives itself over the LOCAL API;
 - the **host client's Go bus** (a thalmesh Bus package in a Go host client) as each node's local client, driven by a small
   driver;
 - this repository's **app client** (`ThalmeshClient`, Swift, `client/swift`) as an app node on WebSocket, driven by a
@@ -26,6 +27,7 @@ scripts/integration.sh -run Revoked                          # one scenario; any
 IT_LONG=1 scripts/integration.sh -run Expires -timeout 30m   # the hub lease's expiry: about 14 minutes
 IT_KEEP=1 scripts/integration.sh                             # a failed test keeps its run folder
 IT_SKIP_APP=1 scripts/integration.sh                         # no app driver
+IT_SKIP_APP=1 IT_SKIP_BUS=1 scripts/integration.sh -run Role # needs neither the app nor the host client
 ```
 
 | Variable | What it names |
@@ -34,7 +36,8 @@ IT_SKIP_APP=1 scripts/integration.sh                         # no app driver
 | `HOST_CLIENT_BUS_REF` | the commit to build the bus driver from |
 | `HOST_CLIENT_BUS_PKG` | the import path of the client's thalmesh Bus inside its module, e.g. `internal/bus/thalmesh` |
 
-There are no defaults: the script says which one is missing.
+There are no defaults: the script says which one is missing. With `IT_SKIP_BUS=1` none is needed and the bus driver is
+not built; the scenarios that use it then fail and say why.
 
 `TestWithheldRevocationCutsNothingOff` (`IT_LONG=1` only, about 160 seconds) is the control of the revocation scenario:
 the revocation is made and withheld from the hubs, and nothing may be cut off for 90 seconds. It shows that the cut-off
@@ -75,11 +78,12 @@ Every scenario is a Go test. A failure fails the test loudly and prints the tail
 | `TestWithheldRevocationCutsNothingOff` | `IT_LONG=1` only. The control: B's revocation is signed but put on no hub. For 90 seconds B's leaf link stays on h1, and both hubs keep B's consumer and h1 B's queued note. |
 | `TestHubLeaseIsHeldAndRenewed` | With a node agent on each hub host, the preferred hub holds the hub role at epoch 1 on both hubs, signed by its agent, and renews it at the next look: same holder and epoch, later renewal time. |
 | `TestHubLeaseExpiresAndTheOtherHubTakesOver` | `IT_LONG=1` only. The holder's host dies; after ten minutes without renewal the other hub takes the role with epoch 2. Fixed in [thalmesh#59](https://github.com/thalmesh/thalmesh/issues/59): before that the other hub never took the role. |
+| `TestRoleMailReachesTheHolderOfTheLease` | Three nodes, no host client: two may hold the role `dispatcher`, and a claim makes the third follow it. Mail to the role is refused while nobody holds it. A local client takes the role through its agent; the second node gets `NOT_HELD`, and a client without the grant gets no answer. The third node's mail reaches the holder's client once, with the signer's key id, and is acked end to end. Taking the role again ends the older epoch. A new claim shows in the host's roster view. The holder is revoked: the second node takes the role with a higher epoch, without the 10-minute wait, and the next mail reaches it. |
 | `TestAppOnWebSocketReceivesItsMailboxAndAcks` | A note from node A's host client to the app's mailbox. The app client connects to the hub over WebSocket with its nkey, pulls `mb-<mailbox>`, pulls the roster from the hub and verifies it under the pinned scope root, opens the note with its epoch key and seals the e2e ack back to A. A's agent reports `ACKED`, and the app's hub consumer has nothing pending. |
 
 ### Status on 2026-12-27
 
-All scenarios pass, the IT_LONG lease takeover included. nats-server keeps a removed user's live leaf link open over a reload; the hub service closes
+All scenarios of that day pass, the IT_LONG lease takeover included. nats-server keeps a removed user's live leaf link open over a reload; the hub service closes
 it through the system account, and the revocation scenario fails without that.
 
 ## What is built from where
@@ -98,7 +102,8 @@ it through the system account, and the revocation scenario fails without that.
   The checkout folder must not be named `appdriver`: SwiftPM names a path dependency after its folder.
 - A CI run that builds the bus driver needs read access to the host client's repository for `HOST_CLIENT_REPO`; the
   app driver needs nothing from outside this repository.
-- CI runs only `go vet` of this module (job `testbed-vet`); the scenarios run by hand.
+- CI runs `go vet` of this module (job `testbed-vet`) and the scenarios that need neither driver (job `scenarios`,
+  listed in `.github/scripts/scenarios.sh`). The others run by hand.
 
 ## What is stubbed, and whose it is
 
@@ -113,8 +118,16 @@ Not covered yet:
 - fail-back of the hub role to the preferred hub after it returns;
 - revoking an admin (`thalmesh-id roster revoke --admin`, with its pull from the hubs): the scenario revokes a node;
 - epoch key rotation beyond each member's first key;
-- roles, and the app's own sending path apart from e2e acks;
+- a role lease that expires (the hub role's expiry is covered), and two holders after a separation of the hubs;
+- the app's own sending path apart from e2e acks;
 - the transport switch of the host client (the driver calls the bus directly).
+
+## Other nodes and clients
+
+`testbed.Options.Nodes` replaces `node-a` and `node-b` with any nodes: each with the roles it may hold, the scheduler role
+its claim names, and further local clients with the roles they may take. `Bed.LocalClient` connects as such a client and
+speaks the LOCAL API directly: send, receive, roster, leases and `role.hold`. A lease request can answer `NO_ANSWER` for
+up to about a minute after a start, until the hubs have read each other's leases; ask again.
 
 ## Layout
 

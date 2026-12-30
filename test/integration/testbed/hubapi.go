@@ -17,11 +17,7 @@ func (b *Bed) adminConn(h *Hub) (*nats.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := b.Dir + "/scope/admin.nk"
-	if err := writeAtomic(path, []byte(b.Scope.AdminNKey.Seed)); err != nil {
-		return nil, err
-	}
-	opt, err := nats.NkeyOptionFromSeed(path)
+	opt, err := nats.NkeyOptionFromSeed(b.Scope.adminSeedPath())
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +47,16 @@ func (b *Bed) PutRecords(h *Hub, recs ...*thalmeshv1.SignedRecord) error {
 		}
 		if !res.GetOk() && res.GetReason() != "superseded" {
 			return fmt.Errorf("roster.put of a %s on %s: %s", rec.GetType(), h.ID, res.GetReason())
+		}
+	}
+	return nil
+}
+
+// PutOnAllHubs submits records to every hub, so nothing has to wait for the hub-to-hub roster copy.
+func (b *Bed) PutOnAllHubs(recs ...*thalmeshv1.SignedRecord) error {
+	for _, id := range b.Scope.Hubs {
+		if err := b.PutRecords(b.Hubs[id], recs...); err != nil {
+			return err
 		}
 	}
 	return nil
