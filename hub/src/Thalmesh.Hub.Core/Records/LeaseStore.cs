@@ -28,10 +28,9 @@ public sealed class LeaseStore
     public const ulong MaxCatchUp = 1024;
 
     /// <summary>
-    /// The most epochs a lease read from another hub may go past what this store holds when that is nothing, or a lease
-    /// that is over or void, and only for a lease renewed within the last 2 minutes: it is alive here afterwards, so
-    /// the next such step waits for the takeover time. A hub that was away must be able to follow; a hostile hub must
-    /// not reach the maximum.
+    /// The most epochs a lease read from another hub may go past what this store holds when that is nothing, a void
+    /// lease, or one that has not changed here for the takeover time. A hub that was away or starts empty must be able
+    /// to follow; a hostile hub gets one such step per takeover time at most, whatever leases it has.
     /// </summary>
     public const ulong MaxFollow = 1_000_000;
 
@@ -128,7 +127,7 @@ public sealed class LeaseStore
     /// <summary>
     /// Keeps a lease read from another hub when it is to replace the stored one (contract 3.3): it verifies now, and
     /// the stored one is missing, void, over while the other is not, or loses by <see cref="LeaseOrder"/>. The epoch
-    /// rises by at most <see cref="MaxCatchUp"/> over a living lease, else by <see cref="MaxFollow"/>. Returns whether
+    /// rises by at most <see cref="MaxCatchUp"/> over a lease stored within the takeover time, else by <see cref="MaxFollow"/>. Returns whether
     /// it was stored. Never for the hub role, whose holder puts its lease on every hub itself.
     /// </summary>
     public async Task<bool> MergeAsync(string scope, SignedRecord s, RosterState roster, IRecordVerifier v, CancellationToken ct = default)
@@ -140,20 +139,20 @@ public sealed class LeaseStore
         }
 
         var held = 0ul;
-        var room = l.RenewedAtUnixMs >= (clock.GetUtcNow() - RecordVerifier.Skew).ToUnixTimeMilliseconds() ? MaxFollow : MaxCatchUp;
+        var room = MaxFollow;
         if (await GetAsync(l.Role, ct) is { } stored)
         {
             var cur = LeaseRecord.Parser.ParseFrom(stored.Record.Record);
             held = cur.Epoch;
             if (Stands(stored.Record, cur, roster))
             {
-                var sinceStored = age.Of(stored.Record, cur, stored.StoredAt);
+                var sinceStored = age.SinceStored(stored.Record, cur, stored.StoredAt);
                 if (!Replaces(l, cur, sinceStored))
                 {
                     return false;
                 }
 
-                room = sinceStored < Takeover ? MaxCatchUp : room;
+                room = sinceStored < Takeover ? MaxCatchUp : MaxFollow;
             }
         }
 

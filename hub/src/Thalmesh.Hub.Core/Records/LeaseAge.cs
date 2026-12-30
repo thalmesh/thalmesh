@@ -24,10 +24,16 @@ internal sealed class LeaseAge(TimeProvider clock)
     /// <summary>The age of a stored lease.</summary>
     public TimeSpan Of(SignedRecord record, LeaseRecord lease, DateTimeOffset storedAt)
     {
-        var now = clock.GetUtcNow();
-        var age = storedAt > now + RecordVerifier.Skew ? SinceFirstSeen(record, lease.Role) : now - storedAt;
-        var sinceRenewal = SinceRenewal(lease, now);
+        var age = SinceStored(record, lease, storedAt);
+        var sinceRenewal = SinceRenewal(lease, clock.GetUtcNow());
         return lease.Role == HubLeaseLoop.Role || age > sinceRenewal ? age : sinceRenewal;
+    }
+
+    /// <summary>How long this hub has had a lease as it is, whatever its renewal time says.</summary>
+    public TimeSpan SinceStored(SignedRecord record, LeaseRecord lease, DateTimeOffset storedAt)
+    {
+        var now = clock.GetUtcNow();
+        return storedAt > now + RecordVerifier.Skew ? SinceFirstSeen(record, lease.Role) : now - storedAt;
     }
 
     // Only for a lease that was accepted once, so renewed_at is a real time.

@@ -44,11 +44,21 @@ public sealed class LeaseMergeTests
         Assert.True(await MergeAsync(f, store, Role, "node-v", 2)); // node-n's is void
         f.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.True(await MergeAsync(f, store, Role, "node-v", LeaseStore.MaxCatchUp + 100)); // the stored one is over
+    }
 
-        // Old leases must not carry the epoch far, one after the other: only one that is renewed now may.
-        f.Clock.Advance(TimeSpan.FromMinutes(13));
-        Assert.False(await MergeAsync(f, store, Role, "node-v", (3 * LeaseStore.MaxCatchUp), TimeSpan.FromMinutes(-12)));
-        Assert.True(await MergeAsync(f, store, Role, "node-v", 3 * LeaseStore.MaxCatchUp));
+    // A hub that starts empty follows an old lease however far it is ahead. Then one such step per 10 minutes is all: a
+    // hostile hub with a pile of old leases must not carry the epoch to its end.
+    [Fact]
+    public async Task OldLeasesAreFollowedButCannotCarryTheEpochFar()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var store = await StoreAsync(f, f.Clock);
+        var old = TimeSpan.FromMinutes(-13);
+        Assert.True(await MergeAsync(f, store, Role, "node-n", 5000, old));
+        Assert.False(await MergeAsync(f, store, Role, "node-n", 5001 + LeaseStore.MaxCatchUp, old));
+        Assert.False(await MergeAsync(f, store, Role, "node-n", 5001 + LeaseStore.MaxCatchUp)); // nor one renewed now
+        f.Clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.True(await MergeAsync(f, store, Role, "node-n", 5001 + LeaseStore.MaxCatchUp, old));
     }
 
     // node-n and the hub were two hours ahead. node-n is gone, and its lease has the higher epoch.
