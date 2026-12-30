@@ -11,7 +11,7 @@ public sealed class PublishOutsideGateTests
     public async Task Add_CompletesWhileAPassWaitsOnAPublish()
     {
         var publisher = new StalledPublisher();
-        var sender = new OutboxSender(new OutboxStore(new MemoryKvBucket("OUTBOX")), publisher, new FakeAuthority(), new FakeTimeProvider());
+        var sender = new OutboxSender(new OutboxStore(new MemoryKvBucket("OUTBOX")), publisher, new FakeTimeProvider());
         await sender.AddAsync(Entry("e01"));
         var pass = sender.PassAsync();
         await publisher.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));

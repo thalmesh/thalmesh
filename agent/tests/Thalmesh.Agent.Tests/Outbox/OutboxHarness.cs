@@ -21,8 +21,6 @@ internal sealed class OutboxHarness
 
     public FakePublisher Publisher { get; } = new();
 
-    public FakeAuthority Authority { get; } = new();
-
     public RecordingEvents Events { get; } = new();
 
     public OutboxOptions Options { get; } = new();
@@ -73,5 +71,5 @@ internal sealed class OutboxHarness
         }
     }
 
-    private OutboxSender NewSender() => new(new OutboxStore(Bucket), Publisher, Authority, Clock, Options, Events);
+    private OutboxSender NewSender() => new(new OutboxStore(Bucket), Publisher, Clock, Options, Events);
 }

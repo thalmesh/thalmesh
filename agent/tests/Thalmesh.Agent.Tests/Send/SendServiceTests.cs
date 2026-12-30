@@ -56,7 +56,7 @@ public sealed class SendServiceTests
     }
 
     [Fact]
-    public async Task Role_IsSealedToItsHolderAndAckedOnlyByIt()
+    public async Task Role_IsSealedToItsHolderAndAckedOnlyByIt_AlsoAfterTheRoleMoved()
     {
         var h = new SendHarness();
         h.Roster.Holding("assistant", "node-b");
@@ -64,8 +64,9 @@ public sealed class SendServiceTests
         body.Destination = new Destination { Role = "assistant" };
         var entry = await h.EntryAsync(await h.SendAsync(body));
 
-        Assert.Equal(("scope-a.role.assistant.in", "role:assistant"), (entry.Subject, entry.AddressedTo));
+        Assert.Equal(("scope-a.role.assistant.in", "node-b"), (entry.Subject, entry.AddressedTo));
         Assert.Equal("node-b", h.Crypto.Sealed[0].Recipients.Single().NodeId);
+        h.Roster.Holding("assistant", "node-a");
         Assert.Equal(0, await h.Outbox.AckAsync("scope-a", "node-a", [entry.Id]));
         Assert.Equal(1, await h.Outbox.AckAsync("scope-a", "node-b", [entry.Id]));
     }

@@ -30,7 +30,7 @@ internal sealed class ReceiveHarness
         Crypto = new PlainCrypto("node-a");
         Crypto.OwnKeys.Add(Convert.ToHexStringLower(FakeRoster.KeyIdOf("scope-a", "node-a")));
         senderFactory = new EnvelopeFactory(senderRoster, new PlainCrypto("node-b"), new SendCounter(new MemoryKvBucket("SEQ")), Clock);
-        Outbox = new OutboxSender(new OutboxStore(OutboxBucket), AckPublisher, new RosterAckAuthority(Roster), Clock);
+        Outbox = new OutboxSender(new OutboxStore(OutboxBucket), AckPublisher, Clock);
         Receiver = NewReceiver();
     }
 

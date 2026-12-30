@@ -27,7 +27,7 @@ public sealed record OutboxEntry
     /// <summary>The serialized, sealed Envelope.</summary>
     public required byte[] Envelope { get; init; }
 
-    /// <summary>Who may ack it: a node id, or "role:&lt;role&gt;" for a role destination.</summary>
+    /// <summary>The node it is sealed to, the only one that may ack it; for a role, the holder when it was sent.</summary>
     public required string AddressedTo { get; init; }
 
     /// <summary>When the entry was written, unix ms; orders entries across lanes.</summary>

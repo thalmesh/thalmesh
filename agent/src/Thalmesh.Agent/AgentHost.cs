@@ -2,6 +2,7 @@ using System.Globalization;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using Thalmesh.Agent.Crypto;
+using Thalmesh.Agent.Crypto.Leases;
 using Thalmesh.Agent.Nats;
 using Thalmesh.Agent.Nats.Node;
 using Thalmesh.Agent.Storage;
@@ -56,9 +57,13 @@ public static class AgentHost
 
     private static async Task<AgentRuntime> BuildAsync(AgentConfig config, IReadOnlyDictionary<string, Thalmesh.Identity.Roster.RootKey> roots, AgentConnections connections, CancellationToken ct)
     {
+        // Rendered once here, so a bad client or role in the config ends the start instead of the fail-back loop.
+        var settings = ConfigLoader.ToNodeSettings(config);
+        NodeConfigRenderer.Render(settings);
         var log = new StderrAgentLog();
         var copy = await LoadRosterCopyAsync(config, roots, connections.Agent, log, ct);
-        var id = IdentityBinding.TryCreate(config, copy, TimeProvider.System, out var why)
+        var book = new LeaseBook(await NodeStorage.OpenLeasesAsync(new NatsJSContext(connections.Agent), ct), TimeProvider.System, log.Refused);
+        var id = IdentityBinding.TryCreate(config, copy, TimeProvider.System, out var why, book.HolderOf)
             ?? throw new InvalidDataException("no identity for this node: " + why);
         var runtime = await AgentRuntime.CreateAsync(
             connections,
@@ -75,16 +80,20 @@ public static class AgentHost
             IdentityLoops.Attach(runtime, scope.Scope, config.Node, connections.Scopes[scope.Scope], copy, id.Rosters, id.Keys[scope.Scope], TimeProvider.System);
         }
 
-        var settings = ConfigLoader.ToNodeSettings(config);
-        runtime.Attach(new FailBackMonitor(
+        var reloader = new SignalReloader(settings.PidFile);
+        var monitor = new FailBackMonitor(
             new NodeConfigFile(config.Under("server", "server.conf"), settings),
             new MonitorLeafStatus(new HttpClient { Timeout = TimeSpan.FromSeconds(2) }, settings.Monitor),
             new TcpHubProbe(TimeSpan.FromSeconds(2)),
-            new SignalReloader(settings.PidFile),
+            reloader,
             TimeProvider.System,
             runtime.OnHubChanged,
             warn: log.Refused,
-            linkBack: runtime.OnLinkBack));
+            linkBack: runtime.OnLinkBack);
+        runtime.Attach(monitor);
+        var grants = settings.Clients.SelectMany(c => c.Roles ?? []);
+        var inForce = new ConfigInForce(new HttpClient { Timeout = TimeSpan.FromSeconds(2) }, settings, reloader, TimeProvider.System, log.Refused);
+        await RoleLeaseBinding.AttachAsync(runtime, config.Node, connections.Scopes, id, book, grants, inForce.WaitAsync, TimeProvider.System, ct);
         return runtime;
     }
 

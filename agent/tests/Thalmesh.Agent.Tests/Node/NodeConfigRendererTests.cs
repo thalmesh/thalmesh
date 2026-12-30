@@ -19,7 +19,10 @@ public sealed class NodeConfigRendererTests
         Assert.Contains("\"scope-a\" { users: [ { nkey: \"" + scope.AgentNKey + "\" } ] }", text);
         Assert.Contains("{ urls: [\"nats-leaf://127.0.0.1:7422\", \"nats-leaf://127.0.0.1:7423\"], account: \"scope-a\", no_randomize: true, nkey: \"" + scope.LeafSeed + "\" }", text);
         Assert.Contains("AGENT { jetstream: enabled, users: [ { nkey: \"" + s.AgentStateNKey + "\" } ] }", text);
-        Assert.Contains("\"local.v1.out.>\", \"local.v1.ctl.>\"", text);
+        Assert.Contains("\"local.v1.out.>\", \"local.v1.ctl.envelope.get\", \"local.v1.ctl.roster.get\", \"local.v1.ctl.status\", \"local.v1.ctl.lease.get\", \"$JS", text);
+        Assert.DoesNotContain("local.v1.ctl.>", text);
+        Assert.DoesNotContain("role.hold", text);
+        Assert.DoesNotContain("lease.sign", text);
         Assert.Contains("\"$JS.API.CONSUMER.MSG.NEXT.LOCAL_IN.host-inbox\"", text);
         Assert.Contains("subscribe: { allow: [\"_INBOX_host.>\", \"local.v1.evt.>\"] }", text);
         Assert.DoesNotContain("$KV", text);
@@ -53,6 +56,10 @@ public sealed class NodeConfigRendererTests
     [InlineData("duplicate client")]
     [InlineData("durable named like a client")]
     [InlineData("durable with a wildcard")]
+    [InlineData("role of another scope")]
+    [InlineData("the hubs' role")]
+    [InlineData("role with a wildcard")]
+    [InlineData("role listed twice")]
     [InlineData("same agent keys")]
     public void Render_RefusesUnsafeSettings(string what)
     {
@@ -75,13 +82,17 @@ public sealed class NodeConfigRendererTests
             "duplicate client" => s with { Clients = [Client("host"), Client("host")] },
             "durable named like a client" => s with { Clients = [Client("host"), new LocalClientUser("tool", TestNodeSettings.NewUser().Public, ["host"])] },
             "durable with a wildcard" => s with { Clients = [new LocalClientUser("host", TestNodeSettings.NewUser().Public, ["host-in-*"])] },
+            "role of another scope" => s with { Clients = [Client("host", new RoleGrant("scope-b", "dispatcher"))] },
+            "the hubs' role" => s with { Clients = [Client("host", new RoleGrant("scope-a", "hub"))] },
+            "role with a wildcard" => s with { Clients = [Client("host", new RoleGrant("scope-a", "*"))] },
+            "role listed twice" => s with { Clients = [Client("host", new RoleGrant("scope-a", "dispatcher"), new RoleGrant("scope-a", "dispatcher"))] },
             _ => s with { AgentStateNKey = s.AgentNKey },
         };
 
         Assert.Throws<ArgumentException>(() => NodeConfigRenderer.Render(s));
     }
 
-    private static LocalClientUser Client(string name) => new(name, TestNodeSettings.NewUser().Public, []);
+    private static LocalClientUser Client(string name, params RoleGrant[] roles) => new(name, TestNodeSettings.NewUser().Public, [], roles);
 
     [Fact]
     public void Render_AcceptsARemoteHubWithACaFile()

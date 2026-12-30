@@ -28,7 +28,7 @@ public sealed class ConfigLoaderTests : IDisposable
               // comments and trailing commas are fine
               "node": "node-a",
               "state_dir": "{{dir}}",
-              "clients": [ { "name": "host", "nkey": "{{host.Public}}" } ],
+              "clients": [ { "name": "host", "nkey": "{{host.Public}}", "roles": { "scope-a": ["dispatcher"] } } ],
               "scopes": [ { "scope": "scope-a", "mailbox": "mbx0000000000a", "hubs": ["h1", "h2"],
                             "hub_leaf_urls": ["nats-leaf://127.0.0.1:7422", "nats-leaf://127.0.0.1:7423"], } ],
             }
@@ -36,6 +36,7 @@ public sealed class ConfigLoaderTests : IDisposable
 
         var config = await ConfigLoader.LoadAsync(path);
         var settings = ConfigLoader.ToNodeSettings(config);
+        Assert.Equal([new RoleGrant("scope-a", "dispatcher")], settings.Clients[0].Roles!);
         Assert.Equal((agent.Public, agentState.Public), (settings.AgentNKey, settings.AgentStateNKey));
         Assert.Equal((scopeAgent.Public, leaf.Seed), (settings.Scopes[0].AgentNKey, settings.Scopes[0].LeafSeed));
         Assert.Equal(Path.Combine(dir, "server", "nats-server.pid"), settings.PidFile);

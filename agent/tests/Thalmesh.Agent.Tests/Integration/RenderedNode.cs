@@ -40,7 +40,7 @@ internal sealed class RenderedNode : IAsyncDisposable
     public (string Seed, string Public) Hub { get; private init; }
 
     /// <summary>Starts hubs h1..hN and the node; refuseOnFirst makes h1 accept TCP but refuse the node's leaf nkey.</summary>
-    public static async Task<RenderedNode> StartAsync(int hubs, bool refuseOnFirst = false)
+    public static async Task<RenderedNode> StartAsync(int hubs, bool refuseOnFirst = false, IReadOnlyList<RoleGrant>? hostRoles = null)
     {
         var leaf = TestNodeSettings.NewUser();
         var hubServers = new List<NatsServerProcess>();
@@ -59,7 +59,7 @@ internal sealed class RenderedNode : IAsyncDisposable
         var nodeDir = NatsServerProcess.NewDir("node-a");
         var nodePort = NatsServerProcess.FreePort();
         var scope = new NodeScopeLink("scope-a", TestNodeSettings.NewUser().Public, [.. leafPorts.Select(p => "nats-leaf://127.0.0.1:" + p.ToString(CultureInfo.InvariantCulture))], leaf.Seed);
-        var settings = TestNodeSettings.Create(nodeDir, "127.0.0.1:" + nodePort, "127.0.0.1:" + NatsServerProcess.FreePort(), [scope], new LocalClientUser("host", host.Public, ["host-inbox"]), new LocalClientUser("hub", hub.Public, []))
+        var settings = TestNodeSettings.Create(nodeDir, "127.0.0.1:" + nodePort, "127.0.0.1:" + NatsServerProcess.FreePort(), [scope], new LocalClientUser("host", host.Public, ["host-inbox"], hostRoles), new LocalClientUser("hub", hub.Public, []))
             with { AgentNKey = agent.Public, AgentStateNKey = agentState.Public };
         var config = new NodeConfigFile(Path.Combine(nodeDir, "server.conf"), settings);
         await config.WriteAsync();

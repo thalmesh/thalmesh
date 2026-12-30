@@ -16,7 +16,7 @@ public sealed class LeaseSignServiceTests : IDisposable
 
     public LeaseSignServiceTests()
     {
-        scope = new RealScope(new Dictionary<string, string> { ["node-a"] = "mbx0000000000a" }, clock.GetUtcNow().ToUnixTimeMilliseconds());
+        scope = new RealScope(new Dictionary<string, string> { ["node-a"] = "mbx0000000000a" }, clock.GetUtcNow().ToUnixTimeMilliseconds(), new Dictionary<string, string[]> { ["node-a"] = ["dispatcher"] });
         rosters = scope.RostersOf("h1", clock);
         var keys = new Dictionary<string, ScopeKeys> { [RealScope.Scope] = ScopeKeys.Load(scope.StateDir("h1"), RealScope.Scope) };
         service = new LeaseSignService(rosters, keys, new Dictionary<string, string> { [RealScope.Scope] = "h1" }, clock);
@@ -45,6 +45,15 @@ public sealed class LeaseSignServiceTests : IDisposable
         Assert.Empty(service.Sign(lease.ToByteArray()));
         Assert.Empty(service.Sign([0xff, 0xff]));
         Assert.Equal(2, service.Refused);
+    }
+
+    [Fact]
+    public void AnotherRoleThatTheNodeMayHold_IsRefusedToo()
+    {
+        var own = scope.RostersOf("node-a", clock);
+        var keys = new Dictionary<string, ScopeKeys> { [RealScope.Scope] = ScopeKeys.Load(scope.StateDir("node-a"), RealScope.Scope) };
+        var node = new LeaseSignService(own, keys, new Dictionary<string, string> { [RealScope.Scope] = "node-a" }, clock);
+        Assert.Empty(node.Sign(Lease("dispatcher", "node-a", renewedAt: 5).ToByteArray()));
     }
 
     [Fact]

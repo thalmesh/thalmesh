@@ -59,16 +59,6 @@ public sealed class OutboxStoreTests
     }
 
     [Fact]
-    public async Task Ack_ForARoleOnlyFromItsHolder()
-    {
-        var h = new OutboxHarness();
-        h.Authority.Holders["scope-a/assistant"] = "node-c";
-        var e = await h.AddAsync(tweak: x => x with { AddressedTo = "role:assistant" });
-        Assert.Equal(0, await h.Sender.AckAsync("scope-a", "node-b", [e.Id]));
-        Assert.Equal(1, await h.Sender.AckAsync("scope-a", "node-c", [e.Id]));
-    }
-
-    [Fact]
     public async Task Expired_EntriesAreDroppedSentOrNot()
     {
         var h = new OutboxHarness();

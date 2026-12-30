@@ -20,7 +20,7 @@ internal sealed class MeshTopology : IAsyncDisposable
 
     public Dictionary<string, NatsServerProcess> Nodes { get; } = [];
 
-    public static async Task<MeshTopology> StartAsync(IReadOnlyDictionary<string, string> mailboxes)
+    public static async Task<MeshTopology> StartAsync(IReadOnlyDictionary<string, string> mailboxes, params string[] roles)
     {
         var mesh = new MeshTopology();
         try
@@ -28,7 +28,7 @@ internal sealed class MeshTopology : IAsyncDisposable
             var leafPort = NatsServerProcess.FreePort();
             mesh.Hub = await NatsServerProcess.StartAsync("hub-h1", (dir, port) => HubConfig(dir, port, leafPort));
             mesh.servers.Add(mesh.Hub);
-            await mesh.CreateMailAsync(mailboxes.Values);
+            await mesh.CreateMailAsync(mailboxes.Values, roles);
             foreach (var node in mailboxes.Keys)
             {
                 var server = await NatsServerProcess.StartAsync(node, (dir, port) => NodeConfig(node, dir, port, leafPort));
@@ -101,8 +101,8 @@ internal sealed class MeshTopology : IAsyncDisposable
         ping_max: 2
         """);
 
-    // What the hub service does (step 5): MAIL and one mailbox consumer per node.
-    private async Task CreateMailAsync(IEnumerable<string> mailboxes)
+    // What the hub service does (step 5): MAIL and one consumer per mailbox and per role.
+    private async Task CreateMailAsync(IEnumerable<string> mailboxes, IEnumerable<string> roles)
     {
         await using var hubsvc = new NatsConnection(new NatsOpts
         {
@@ -117,11 +117,11 @@ internal sealed class MeshTopology : IAsyncDisposable
             MaxAge = TimeSpan.FromDays(7),
             DuplicateWindow = TimeSpan.FromMinutes(15),
         });
-        foreach (var mailbox in mailboxes)
+        foreach (var (name, subject) in mailboxes.Select(m => ("mb-" + m, "node." + m)).Concat(roles.Select(r => ("role-" + r, "role." + r))))
         {
-            await js.CreateOrUpdateConsumerAsync("MAIL", new ConsumerConfig("mb-" + mailbox)
+            await js.CreateOrUpdateConsumerAsync("MAIL", new ConsumerConfig(name)
             {
-                FilterSubject = "scope-a.node." + mailbox + ".in",
+                FilterSubject = "scope-a." + subject + ".in",
                 AckPolicy = ConsumerConfigAckPolicy.Explicit,
                 AckWait = TimeSpan.FromSeconds(60),
                 MaxAckPending = 1000,

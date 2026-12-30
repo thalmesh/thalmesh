@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Thalmesh.Messaging;
 
@@ -25,6 +26,7 @@ public static class NodeConfigRenderer
         Validate(s);
         var b = new StringBuilder();
         b.Append("server_name: ").Append(Q("node-" + s.Node)).Append('\n');
+        b.Append("server_tags: [").Append(Q(PermissionsTag(s))).Append("]\n");
         b.Append("listen: ").Append(Q(s.Listen)).Append('\n');
         b.Append("http: ").Append(Q(s.Monitor)).Append('\n');
         b.Append("pid_file: ").Append(Q(s.PidFile)).Append('\n');
@@ -33,11 +35,7 @@ public static class NodeConfigRenderer
         b.Append("accounts {\n  AGENT { jetstream: enabled, users: [ { nkey: ").Append(Q(s.AgentStateNKey)).Append(" } ] }\n");
         b.Append("  LOCAL {\n    jetstream: enabled\n    users: [\n");
         b.Append("      { nkey: ").Append(Q(s.AgentNKey)).Append(" }\n");
-        foreach (var client in s.Clients)
-        {
-            b.Append("      { nkey: ").Append(Q(client.NKey)).Append(", permissions: ").Append(ClientPermissions(client)).Append(" }\n");
-        }
-
+        b.Append(ClientUsers(s));
         b.Append("    ]\n  }\n");
         foreach (var scope in s.Scopes)
         {
@@ -63,10 +61,37 @@ public static class NodeConfigRenderer
         return b.ToString();
     }
 
+    /// <summary>
+    /// A tag that names the local clients and exactly the permissions the config gives them. The server shows it in
+    /// /varz, which tells whether it runs with them (<see cref="ConfigInForce"/>).
+    /// </summary>
+    public static string PermissionsTag(NodeServerSettings s) =>
+        "local-permissions-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ClientUsers(s))));
+
+    private static string ClientUsers(NodeServerSettings s) =>
+        string.Concat(s.Clients.Select(c => "      { nkey: " + Q(c.NKey) + ", permissions: " + ClientPermissions(c) + " }\n"));
+
+    // The ctl subjects are listed one by one, never local.v1.ctl.>: the agent cannot tell who sent a request, so this
+    // list is what keeps a client from taking a role it was not given (contracts 2.4).
     private static string ClientPermissions(LocalClientUser c)
     {
         var durables = new[] { c.Name }.Concat(c.Durables).ToList();
-        var publish = new List<string> { "local.v1.out.>", "local.v1.ctl.>", "$JS.API.STREAM.INFO.LOCAL_IN" };
+        var publish = new List<string>
+        {
+            "local.v1.out.>",
+            Subjects.LocalCtlEnvelopeGet,
+            Subjects.LocalCtlRosterGet,
+            Subjects.LocalCtlStatus,
+            Subjects.LocalCtlLeaseGet,
+            "$JS.API.STREAM.INFO.LOCAL_IN",
+        };
+        if (c.Name == "hub")
+        {
+            // Only the hub service's client may ask the agent to sign a lease (contracts 3.3).
+            publish.Add(Subjects.LocalCtlLeaseSign);
+        }
+
+        publish.AddRange((c.Roles ?? []).Select(r => Subjects.LocalCtlRoleHold(r.Scope, r.Role)));
         foreach (var d in durables)
         {
             publish.Add("$JS.API.CONSUMER.CREATE.LOCAL_IN." + d + ".>");
@@ -78,10 +103,7 @@ public static class NodeConfigRenderer
         }
 
         var subscribe = new[] { "_INBOX_" + c.Name + ".>", "local.v1.evt.>" };
-
-        // Only the hub service's client may ask the agent to sign a lease (contracts 3.3).
-        var deny = c.Name == "hub" ? string.Empty : ", deny: [" + Q("local.v1.ctl.lease.sign") + "]";
-        return "{ publish: { allow: [" + string.Join(", ", publish.Select(Q)) + "]" + deny + " }, subscribe: { allow: ["
+        return "{ publish: { allow: [" + string.Join(", ", publish.Select(Q)) + "] }, subscribe: { allow: ["
             + string.Join(", ", subscribe.Select(Q)) + "] } }";
     }
 
@@ -96,6 +118,12 @@ public static class NodeConfigRenderer
         foreach (var c in s.Clients)
         {
             Require(Tokens.IsValidName(c.Name) && c.Name != "agent" && c.Durables.All(Tokens.IsValidDurable) && IsNKey(c.NKey, 'U'), "client " + c.Name);
+            var roles = c.Roles ?? [];
+            Require(roles.Distinct().Count() == roles.Count, "roles of client " + c.Name + ": a role is listed twice");
+            foreach (var r in roles)
+            {
+                Require(s.Scopes.Any(x => x.Scope == r.Scope) && Subjects.IsValidRole(r.Role) && r.Role != "hub", "role " + r.Scope + "/" + r.Role + " of client " + c.Name);
+            }
         }
 
         foreach (var scope in s.Scopes)

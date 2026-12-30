@@ -20,7 +20,8 @@ internal sealed class AgentLocalServer : IAsyncDisposable
     public string Url { get; private set; } = "";
 
     public static string HubPermissions =>
-        "{ publish: { allow: [\"local.v1.out.>\", \"local.v1.ctl.>\", \"$JS.API.STREAM.INFO.LOCAL_IN\", "
+        "{ publish: { allow: [\"local.v1.out.>\", \"local.v1.ctl.envelope.get\", \"local.v1.ctl.roster.get\", \"local.v1.ctl.status\", "
+        + "\"local.v1.ctl.lease.get\", \"$JS.API.STREAM.INFO.LOCAL_IN\", \"local.v1.ctl.lease.sign\", "
         + "\"$JS.API.CONSUMER.CREATE.LOCAL_IN.hub.>\", \"$JS.API.CONSUMER.CREATE.LOCAL_IN.hub\", "
         + "\"$JS.API.CONSUMER.DURABLE.CREATE.LOCAL_IN.hub\", \"$JS.API.CONSUMER.INFO.LOCAL_IN.hub\", "
         + "\"$JS.API.CONSUMER.MSG.NEXT.LOCAL_IN.hub\", \"$JS.ACK.LOCAL_IN.hub.>\"] }, "

@@ -4,8 +4,8 @@ using Thalmesh.Messaging.V1;
 
 namespace Thalmesh.Agent.Send;
 
-/// <summary>Where a Body goes: its mailbox subject, who may ack it, and the node whose epoch key it is sealed to.</summary>
-public sealed record Recipient(string Subject, string AddressedTo, RosterNode Node)
+/// <summary>Where a Body goes: its mailbox subject, and the node whose epoch key it is sealed to and which may ack it.</summary>
+public sealed record Recipient(string Subject, RosterNode Node)
 {
     /// <summary>
     /// The reject reason for a well-formed mailbox that is not in the scope's verified roster: never enrolled, revoked,
@@ -22,12 +22,12 @@ public sealed record Recipient(string Subject, string AddressedTo, RosterNode No
                 var node = roster.ByMailbox(destination.Mailbox);
                 return node is null
                     ? (null, NotInRoster)
-                    : (new Recipient(Subjects.NodeMailbox(roster.Scope, node.Mailbox), node.Id, node), string.Empty);
+                    : (new Recipient(Subjects.NodeMailbox(roster.Scope, node.Mailbox), node), string.Empty);
             case Destination.TargetOneofCase.Role when Subjects.IsValidRole(destination.Role):
                 var holder = roster.RoleHolder(destination.Role);
                 return holder is null
                     ? (null, "no holder for role")
-                    : (new Recipient(Subjects.RoleMailbox(roster.Scope, destination.Role), "role:" + destination.Role, holder), string.Empty);
+                    : (new Recipient(Subjects.RoleMailbox(roster.Scope, destination.Role), holder), string.Empty);
             default:
                 return (null, "bad destination");
         }

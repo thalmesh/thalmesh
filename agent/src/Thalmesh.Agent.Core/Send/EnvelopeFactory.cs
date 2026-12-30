@@ -98,7 +98,7 @@ public sealed class EnvelopeFactory(IRosters rosters, IEnvelopeCrypto crypto, Se
             Payload = ack.ToByteString(),
         };
         Stamp(body, scope, roster!.Self);
-        return SealEntry(body, new Recipient(Subjects.NodeMailbox(scope, to.Mailbox), to.Id, to), key).Entry;
+        return SealEntry(body, new Recipient(Subjects.NodeMailbox(scope, to.Mailbox), to), key).Entry;
     }
 
     private string Validate(SendRequest request)
@@ -188,7 +188,7 @@ public sealed class EnvelopeFactory(IRosters rosters, IEnvelopeCrypto crypto, Se
             Seq = body.Seq,
             Kind = body.Kind,
             Envelope = envelope.ToByteArray(),
-            AddressedTo = recipient.AddressedTo,
+            AddressedTo = recipient.Node.Id,
             EnqueuedAtMs = body.SentAtUnixMs,
             DeadlineMs = ReceiverRules.Deadline(body.SentAtUnixMs, body.ExpiresAtUnixMs),
             Once = body.Once,

@@ -26,6 +26,7 @@ const usage = `usage: thalmesh-id <command> [flags]
                 [--keep KEYID]... [--drop KEYID]... [--keep-all | --drop-all]
                 [--keep-node ID]... [--drop-node ID]... [--keep-all-nodes | --drop-all-nodes]
                 [--keep-revocation KEYID]... [--drop-revocation KEYID]... [--keep-all-revocations | --drop-all-revocations]
+                (careful: --keep-all-nodes and --keep-all-revocations also keep what the revoked admin added after you saw the list)
                 [--keep-claim HOST=ROLE@EPOCH]... [--drop-claim HOST=ROLE@EPOCH]... [--drop-all-claims]
                 [--allow-revive ID]... [--nats-seed FILE] [--ca FILE] [--offline-i-know]
   roster claim --dir D --scope S --root-pub HEX --admin-key A --host ID (--scheduler ROLE | --no-scheduler)

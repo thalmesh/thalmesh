@@ -19,6 +19,10 @@ public sealed record NodeStorage(NatsKvBucket Outbox, NatsKvBucket OutboxSeq, Na
     public static Task<NatsKvBucket> OpenRosterAsync(INatsJSContext agent, string scope, CancellationToken ct = default) =>
         NatsKvBucket.OpenAsync(agent, "ROSTER_" + scope, null, RosterMaxBytes, ct);
 
+    /// <summary>The highest role leases this node has seen, LEASES in AGENT (contracts 2.4).</summary>
+    public static Task<NatsKvBucket> OpenLeasesAsync(INatsJSContext agent, CancellationToken ct = default) =>
+        NatsKvBucket.OpenAsync(agent, "LEASES", null, ct);
+
     /// <summary>Creates or opens everything, idempotently.</summary>
     public static async Task<NodeStorage> OpenAsync(INatsJSContext agent, INatsJSContext local, CancellationToken ct = default)
     {
