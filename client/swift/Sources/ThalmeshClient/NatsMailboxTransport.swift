@@ -1,4 +1,5 @@
 import Foundation
+import Nats
 
 /// `MailboxTransport` over NATS and JetStream, through the scope's hubs in order of preference.
 ///
@@ -6,7 +7,15 @@ import Foundation
 /// runs out of time) or the connection is lost; the next `connect()` then walks the hub list from the top.
 /// A link is not reconnected in place, so the client library's own reconnect settings are not offered.
 public actor NatsMailboxTransport: MailboxTransport {
+    /// Opens a link to one hub, one try.
+    typealias Opener = @Sendable (URL, ScopeConfig) async throws -> HubLink
+
+    /// The pauses between the tries of a login that a hub refuses, in seconds.
+    static let loginPauses: [TimeInterval] = [0.2, 0.5, 1]
+
     private let config: ScopeConfig
+    private let opener: Opener
+    private let loginPauses: [TimeInterval]
     private var link: HubLink?
     /// Fetches, publishes and flushes under way on `link`; `returnHome()` does not swap the link meanwhile.
     private var running = 0
@@ -15,8 +24,17 @@ public actor NatsMailboxTransport: MailboxTransport {
 
     /// Creates a transport for `config`. Throws what `config.validate()` throws.
     public init(config: ScopeConfig) throws {
+        try self.init(config: config, loginPauses: Self.loginPauses) { url, config in
+            try await HubLink.open(url: url, config: config)
+        }
+    }
+
+    /// As the public one, with the pauses and the way a link is opened (for tests).
+    init(config: ScopeConfig, loginPauses: [TimeInterval], opener: @escaping Opener) throws {
         try config.validate()
         self.config = config
+        self.loginPauses = loginPauses
+        self.opener = opener
     }
 
     /// The hub the link goes to, nil without a link.
@@ -24,7 +42,9 @@ public actor NatsMailboxTransport: MailboxTransport {
         link?.url
     }
 
-    /// Opens a link to the first hub that answers; does nothing when a link exists.
+    /// Opens a link to the first hub that answers; does nothing when a link exists. A hub that refuses the login is
+    /// tried a few more times, with less than two seconds of pauses, before the next one: a hub refuses valid logins
+    /// while it reloads its config, which it does after every roster change.
     ///
     /// Throws `noHubReachable` when none opens, carrying the last error seen (a TLS or CA failure, a refused
     /// NKEY, a missing consumer, a timeout). Cancelling the task throws `CancellationError` instead, and a
@@ -41,7 +61,7 @@ public actor NatsMailboxTransport: MailboxTransport {
                 throw ThalmeshClientError.notConnected
             }
             do {
-                try await adopt(HubLink.open(url: url, config: config), started: started)
+                try await adopt(openRetryingLogin(url, started: started), started: started)
                 return
             } catch is CancellationError {
                 throw CancellationError()
@@ -61,6 +81,22 @@ public actor NatsMailboxTransport: MailboxTransport {
             throw ThalmeshClientError.notConnected
         }
         throw ThalmeshClientError.noHubReachable(scope: config.scope, cause: lastError.map { "\($0)" })
+    }
+
+    /// Opens a link to `url`; after "Authorization Violation", and only then, again after each of `loginPauses`.
+    /// Throws the refusal of the last try. Cancelling ends a pause at once; after a `close()` no further try starts.
+    private func openRetryingLogin(_ url: URL, started: Int) async throws -> HubLink {
+        for pause in loginPauses {
+            do {
+                return try await opener(url, config)
+            } catch NatsError.ServerError.authorizationViolation {
+                try await Task.sleep(nanoseconds: sleepNanoseconds(pause))
+                if generation != started {
+                    throw ThalmeshClientError.notConnected
+                }
+            }
+        }
+        return try await opener(url, config)
     }
 
     /// Installs `opened` as the link, or closes it when the connect was cancelled, `close()` ran meanwhile or
@@ -130,13 +166,14 @@ public actor NatsMailboxTransport: MailboxTransport {
     ///
     /// Returns false, and changes nothing, without a link, while a fetch, publish or flush is under way (swapping
     /// would fail it; call this between pulls), or when the link changed while the new hub was opening.
+    /// Each hub gets one try, also when it refuses the login: the current link works, and the caller asks again later.
     public func returnHome() async -> Bool {
         guard let current = link, running == 0 else {
             return false
         }
         let started = generation
         for url in config.hubs.better(than: current.url) {
-            guard let candidate = try? await HubLink.open(url: url, config: config) else {
+            guard let candidate = try? await opener(url, config) else {
                 continue
             }
             guard link === current, running == 0, generation == started else {

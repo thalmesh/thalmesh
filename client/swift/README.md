@@ -58,6 +58,12 @@ hub cannot hang the client: the link is dropped and the call throws
 `notConnected`. When no hub opens, `connect()` throws `noHubReachable`
 carrying the last error (a TLS or CA failure shows up there).
 
+A hub refuses valid logins while it reloads its config, which it does after
+every roster change. So `connect()` tries a hub that answers "Authorization
+Violation" three more times, with less than two seconds of pauses, before it
+goes on to the next one. No other error is retried there, and a device that
+really is refused still gets its error soon.
+
 `returnHome()` does nothing while a fetch, publish or flush is under way
 (swapping the link would fail it), so call it between pulls. Concurrent
 `connect()` calls end up with one link.
