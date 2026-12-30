@@ -111,8 +111,8 @@ Revocation records:
 - V2 to V4 read the record alone, and V1 only who signed it: no node record
   decides whether a revocation counts. `node_id`, `nats_user` and `mailbox`
   are what the signer says, compared with nothing. A reader may show them,
-  and an approver refuses a new device with the `nats_user` or `mailbox` that
-  the shown revocation names (section 5), but nobody drops a user or mail
+  and an approver refuses a new device with a `nats_user` or `mailbox` that
+  any valid revocation names (section 5), but nobody drops a user or mail
   because of them.
 - When several valid revocations name the same key, the roster shows one,
   chosen the same way everywhere: a root-signed one first, then the one with

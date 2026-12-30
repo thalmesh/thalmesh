@@ -37,8 +37,11 @@ internal sealed partial class LoaderState
             if (!counts)
             {
                 Reject(r.Parsed, "V1", "signed by an admin that is revoked");
+                continue;
             }
-            else if (!chosen.TryGetValue(r.Target, out var current) || Better(r, current))
+
+            Roster.AddNamed(r.Record);
+            if (!chosen.TryGetValue(r.Target, out var current) || Better(r, current))
             {
                 chosen[r.Target] = r;
                 Roster.RevokedKeys[r.Target] = r.Record;

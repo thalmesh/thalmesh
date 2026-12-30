@@ -57,6 +57,7 @@ extension RosterLoader {
                 reject(r.parsed, "V1", "signed by an admin that is revoked")
                 continue
             }
+            roster.addNamed(r.parsed.msg)
             if let cur = shown[r.target], !r.better(than: cur) {
                 continue
             }

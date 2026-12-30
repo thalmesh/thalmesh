@@ -47,6 +47,10 @@ func approverChecks() ApproverChecks {
 	peerHub := node("peerhubwwwww", Now-900, "hub")
 	peerHub.PeerNatsUser = "U" + strings.Repeat("V", 55)
 	recs = append(recs, sign(Key("admin-1"), thalmeshv1.RecordType_RECORD_TYPE_NODE, peerHub))
+	// A second valid revocation of app-c's key, root-signed, so it is the one
+	// the roster shows; what the first one names stays taken too.
+	recs = append(recs, sign(Key("root"), thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, &thalmeshv1.RevocationRecord{
+		Scope: Scope, KeyId: keyID(Key("app-c")), NodeId: "app-c", Mailbox: "mbox" + strings.Repeat("t", 16), NatsUser: "U" + strings.Repeat("T", 55)}))
 	r, _ := roster.Load(roster.RootKey{Scope: Scope, PublicKey: Key("root").PublicKey()}, recs, Now)
 	out := ApproverChecks{}
 	for _, sr := range recs {
@@ -79,6 +83,8 @@ func approverChecks() ApproverChecks {
 		{"a revoked key", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.IdentityPublicKey = appC.GetIdentityPublicKey() })},
 		{"a revoked mailbox", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.Mailbox = appC.GetMailbox() })},
 		{"a revoked NATS user", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.NatsUser = appC.GetNatsUser() })},
+		{"a mailbox that another revocation of the key names", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.Mailbox = "mbox" + strings.Repeat("t", 16) })},
+		{"a NATS user that another revocation of the key names", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.NatsUser = "U" + strings.Repeat("T", 55) })},
 		{"a hub's peer user as NATS user", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.NatsUser = hub.GetPeerNatsUser() })},
 		{"an admin's NATS user", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.NatsUser = "U" + strings.Repeat("M", 55) })},
 		{"an admin key id as mailbox", "claim_taken", false, fresh("node-n", func(q *thalmeshv1.JoinRequest) { q.Mailbox = keyIDHex("admin-2") })},

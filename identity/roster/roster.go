@@ -20,6 +20,7 @@ type Roster struct {
 	admins      map[idkey.KeyID]adminKey
 	known       map[idkey.KeyID]adminKey
 	revoked     map[idkey.KeyID]*thalmeshv1.RevocationRecord
+	named       map[string]bool // "u:" NATS users and "m:" mailboxes that valid revocations name
 	nodes       map[string]NodeView
 	byKey       map[idkey.KeyID]string
 	epochs      map[string]EpochKey
@@ -51,6 +52,7 @@ func newRoster(root RootKey) *Roster {
 		root:    root,
 		admins:  map[idkey.KeyID]adminKey{},
 		revoked: map[idkey.KeyID]*thalmeshv1.RevocationRecord{},
+		named:   map[string]bool{},
 		nodes:   map[string]NodeView{},
 		byKey:   map[idkey.KeyID]string{},
 		epochs:  map[string]EpochKey{},
@@ -179,6 +181,21 @@ func (r *Roster) Revocations() []*thalmeshv1.RevocationRecord {
 		out[i] = r.revoked[id]
 	}
 	return out
+}
+
+// RevocationNames reports whether any valid revocation names the NATS user or
+// the mailbox. A key can have several, and Revocations shows one of them.
+func (r *Roster) RevocationNames(natsUser, mailbox string) bool {
+	return r.named["u:"+natsUser] || r.named["m:"+mailbox]
+}
+
+func (r *Roster) addNamed(rv *thalmeshv1.RevocationRecord) {
+	if u := rv.GetNatsUser(); u != "" {
+		r.named["u:"+u] = true
+	}
+	if m := rv.GetMailbox(); m != "" {
+		r.named["m:"+m] = true
+	}
 }
 
 func compareStrings(a, b string) int {

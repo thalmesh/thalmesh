@@ -55,6 +55,7 @@ func (l *loader) revocationPass(candidates map[idkey.KeyID]adminKey) {
 			l.reject(r.p, "V1", "signed by an admin that is revoked")
 			continue
 		}
+		l.r.addNamed(r.rv)
 		if cur, ok := l.revokedBy[r.target]; !ok || better(r, cur) {
 			l.revokedBy[r.target] = r
 			l.r.revoked[r.target] = r.rv

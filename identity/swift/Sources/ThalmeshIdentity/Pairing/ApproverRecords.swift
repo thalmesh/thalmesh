@@ -55,7 +55,7 @@ public enum ApproverRecords {
         if roster.adminNATSUsers().contains(q.natsUser) {
             return true
         }
-        return roster.revocations().contains { $0.mailbox == q.mailbox || $0.natsUser == q.natsUser }
+        return roster.revocationNames(natsUser: q.natsUser, mailbox: q.mailbox)
     }
 
     /// The request's mailbox or node id names an inbox node `n` holds (its

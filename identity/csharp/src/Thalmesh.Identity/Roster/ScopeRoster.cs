@@ -34,6 +34,12 @@ public sealed class ScopeRoster
 
     internal Dictionary<KeyId, RevocationRecord> RevokedKeys { get; } = [];
 
+    /// <summary>The non-empty NATS users that valid revocations name.</summary>
+    internal HashSet<string> NamedNatsUsers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The non-empty mailboxes that valid revocations name.</summary>
+    internal HashSet<string> NamedMailboxes { get; } = new(StringComparer.Ordinal);
+
     internal Dictionary<string, HostClaim> HostClaims { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The valid, unrevoked node with <paramref name="id"/>.</summary>
@@ -120,12 +126,31 @@ public sealed class ScopeRoster
     public bool IsRevoked(KeyId keyId) => RevokedKeys.ContainsKey(keyId);
 
     /// <summary>
-    /// The valid revocation records, ordered by key id. The hub step uses their nats_user and mailbox to
-    /// drop users, consumers and mail (contracts 1.8).
+    /// The valid revocation records, one per revoked key, ordered by key id. Their node_id, nats_user
+    /// and mailbox are what the signer says: never drop a user or mail because of them (contracts 1.4).
     /// </summary>
     public IReadOnlyList<RevocationRecord> Revocations()
     {
         return RevokedKeys.OrderBy(p => p.Key).Select(p => p.Value).ToList();
+    }
+
+    /// <summary>
+    /// True when any valid revocation names the NATS user or the mailbox. A key can have several, and
+    /// <see cref="Revocations"/> shows one of them.
+    /// </summary>
+    public bool RevocationNames(string natsUser, string mailbox) => NamedNatsUsers.Contains(natsUser) || NamedMailboxes.Contains(mailbox);
+
+    internal void AddNamed(RevocationRecord record)
+    {
+        if (record.NatsUser.Length > 0)
+        {
+            NamedNatsUsers.Add(record.NatsUser);
+        }
+
+        if (record.Mailbox.Length > 0)
+        {
+            NamedMailboxes.Add(record.Mailbox);
+        }
     }
 
     /// <summary>The scheduler claim of a valid host. False: there is none, which counts like a claim without a role.</summary>

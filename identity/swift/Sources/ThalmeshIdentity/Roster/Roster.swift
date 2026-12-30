@@ -18,6 +18,9 @@ public struct Roster: Sendable {
     var admins: [KeyID: AdminKey] = [:]
     var known: [KeyID: AdminKey] = [:]
     var revoked: [KeyID: TMRevocationRecord] = [:]
+    /// The NATS users and mailboxes that valid revocations name.
+    var namedUsers: Set<String> = []
+    var namedMailboxes: Set<String> = []
     var nodes: [String: NodeView] = [:]
     var byKey: [KeyID: String] = [:]
     var epochs: [String: PublishedEpochKey] = [:]
@@ -92,6 +95,21 @@ public struct Roster: Sendable {
     /// The valid revocation records, ordered by key id.
     public func revocations() -> [TMRevocationRecord] {
         revoked.keys.sorted().compactMap { revoked[$0] }
+    }
+
+    /// Whether any valid revocation names the NATS user or the mailbox. A key
+    /// can have several, and `revocations()` shows one of them.
+    public func revocationNames(natsUser: String, mailbox: String) -> Bool {
+        namedUsers.contains(natsUser) || namedMailboxes.contains(mailbox)
+    }
+
+    mutating func addNamed(_ rv: TMRevocationRecord) {
+        if !rv.natsUser.isEmpty {
+            namedUsers.insert(rv.natsUser)
+        }
+        if !rv.mailbox.isEmpty {
+            namedMailboxes.insert(rv.mailbox)
+        }
     }
 
     /// The scheduler claim of a valid host. Nil: there is none, which counts
