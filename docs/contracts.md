@@ -150,7 +150,7 @@ Verification, the same in all three languages, with shared vectors in `identity/
 - **Library API:**
   ```
   Seal(SealInput{Body bytes, Header, Recipients []EpochPublicKey, Signer IdentityKey}) (Envelope, error)
-  Open(env Envelope, keys EpochKeyStore, roster *Roster) (Opened{Body, SignerNode}, error)
+  Open(env Envelope, keys EpochKeyStore, roster *Roster) (Opened{Body, SignerNode}, error) // C# also returns SignerKeyId
   ```
   - `Open` runs receiver rules 1 and 3-6 of envelope.proto.
   - Rules 2 (subject), 7-10 (expiry, dedup, lanes, unknown kinds) belong to the agent and the app, using thalmesh-messaging's `rules` packages.
@@ -292,9 +292,13 @@ A node id can be enrolled again with another key. A client for which the signer 
 - **Signer of a delivered message.** The agent publishes each Body into `LOCAL_IN` with the header `Thalmesh-Signer-Key-Id`: the key id of the identity key that signed it, as 32 lower-case hex digits. `RosterNode.identity_key_id` is the same id as 16 bytes. The agent files the key id with the Body, so a redelivery after a restart carries it too.
   - Without the header the signer is unknown and matches nothing. That happens for mail that an older agent filed or published.
   - A Body that waits in INBOX is dropped when its sender was revoked, or was enrolled again with another key: rule 4 would refuse the old key's signature now. The e2e ack has already gone, so the sender does not learn it. For mail filed without a key id only the revocation is checked.
-  - A Body already in `LOCAL_IN` stays there when its signer is revoked or replaced. So a handler compares the header with the roster view when it acts on the message, not only once.
-- **Claims.** `RosterView.claims` lists what each host follows (rules C1 to C4 in `identity/SPEC.md`). `claims_known` is true once the agent has fetched the whole roster from a hub since it started, and holds the scope's ScopeRecord. Before that, a missing claim says nothing: the stored copy can come from an agent that refused claims. After a restart without a reachable hub it stays false, and clients then treat every host as one that nobody can speak for.
-  - A hub that does not know claims yet, or that holds some back, looks like one without them. So all hubs are updated before the first claim is written.
+  - A Body already in `LOCAL_IN` stays there when its signer is revoked or replaced. So a handler compares the header with the roster view when it acts on the message.
+  - A local client cannot set or change the header. But it can aim a pull of its own durable at a `local.v1.in` subject, and the server then stores that message in `LOCAL_IN` once more, header included, also after the 10 min duplicate window. So a handler that must act only once dedups on (scope, sender node, envelope_id) for as long as mail can live (7 d), checks the Body's expiry itself, and reads scope and kind from the Body, not from the subject.
+- **Claims.** `RosterView.claims` lists what each host follows (rules C1 to C4 in `identity/SPEC.md`). `claims_known` is true once the agent has fetched the whole roster from a hub since it started, that fetch brought the ScopeRecord, and every valid record in it was stored. Before that, a missing claim says nothing: the stored copy can come from an agent that refused claims. While it is false, clients treat every host as one that nobody can speak for.
+  - It becomes false again when the agent cannot store a valid record (a full bucket, or a signer at its limit), because the view may then show a claim that was replaced. The next whole fetch (every 5 min) without such a record makes it true again.
+  - After a restart without a reachable hub it stays false until a hub answers.
+  - **Known does not mean current.** It means that one hub's roster was read in full once, an exception to the rule in 3.3 that one hub's word is never complete. It stays true while no hub can be reached. A hub that is behind, was not updated, or holds records back can hide a claim, a newer claim (the host still seems to follow the replaced scheduler), one of two conflicting claims, or a revocation (then the old key still counts, in rule 4 and in the view). An honest hub that was away copies from the other hubs, and the agent reads it again within 5 min. With a roster of more than one chunk, a fetch can also miss records until the next one: when the node moves to another hub meanwhile, or when a record comes in an earlier chunk than the first record that names its signer.
+  - So all hubs are updated before the first claim is written, and a scheduler that was replaced for a reason of trust is stopped by a revocation of its node, not by a claim alone.
 
 ## 3. Agent ⇄ hub (steps 4 and 5)
 

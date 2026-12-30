@@ -5,7 +5,7 @@ namespace Thalmesh.Agent.Crypto;
 /// <summary>
 /// The paging of a full roster.get (contracts 3.3): chunk after chunk, each handed out as it arrives so the caller
 /// stores it before the next is fetched; no total count ends it. A chunk over <see cref="MaxChunkBytes"/>, a revision
-/// that does not advance, or a get past <see cref="MaxChunks"/> chunks or <see cref="MaxDuration"/> ends it with an
+/// that does not advance or that goes back at the end (another hub answered, or its store is new), or a get past <see cref="MaxChunks"/> chunks or <see cref="MaxDuration"/> ends it with an
 /// error; what arrived before stays stored.
 /// </summary>
 public static class RosterPager
@@ -41,6 +41,11 @@ public static class RosterPager
             }
 
             var chunk = RosterChunk.Parser.ParseFrom(reply);
+            if (!chunk.More && chunk.Revision < after)
+            {
+                throw new InvalidDataException("roster get ended at a revision below the last one");
+            }
+
             yield return [.. chunk.Records];
             if (!chunk.More)
             {

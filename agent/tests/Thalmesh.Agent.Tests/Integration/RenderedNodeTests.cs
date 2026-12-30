@@ -110,6 +110,30 @@ public sealed class RenderedNodeTests
     }
 
     [Fact]
+    public async Task ABodyWithAnUnknownSigner_HasNoSignerHeader()
+    {
+        await using var node = await RenderedNode.StartAsync(hubs: 1);
+        await using var agent = await node.ConnectAsync(node.Agent);
+        await using var agentState = await node.ConnectAsync(node.AgentState);
+        await NodeStorage.OpenAsync(new NatsJSContext(agentState), new NatsJSContext(agent));
+        var key = new string('a', 32);
+        var delivery = new LocalInDelivery(new NatsJSContext(agent));
+        Assert.True(await delivery.DeliverAsync("scope-a", "assistant.note", "node-b", string.Empty, "01", [1], CancellationToken.None));
+        Assert.True(await delivery.DeliverAsync("scope-a", "assistant.note", "node-b", key, "02", [2], CancellationToken.None));
+
+        await using var host = await node.ConnectAsync(node.Host, "_INBOX_host");
+        var consumer = await LocalInConsumer.CreateAsync(new NatsJSContext(host), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit });
+        var signers = new List<string?>();
+        await foreach (var msg in consumer.FetchAsync(new NatsJSFetchOpts { MaxMsgs = 2, Expires = TimeSpan.FromSeconds(5) }, NATS.Client.Core.NatsRawSerializer<byte[]>.Default))
+        {
+            signers.Add(msg.Headers?.TryGetValue(LocalInDelivery.SignerKeyIdHeader, out var value) == true ? value.ToString() : null);
+            await msg.AckAsync();
+        }
+
+        Assert.Equal([null, key], signers);
+    }
+
+    [Fact]
     public async Task AfterThePreferredHubComesBack_TheLeafReturnsToItWithOneDisconnect()
     {
         await using var node = await RenderedNode.StartAsync(hubs: 2);

@@ -13,7 +13,7 @@ public sealed class IdentityRosters(IReadOnlyList<RosterScope> scopes, IRosterSo
 {
     private readonly Dictionary<string, RosterScope> byScope = scopes.ToDictionary(s => s.Root.Scope, StringComparer.Ordinal);
     private readonly Dictionary<string, ScopeRoster> verified = new(StringComparer.Ordinal);
-    private readonly HashSet<string> fetched = new(StringComparer.Ordinal);
+    private readonly HashSet<string> claimsKnown = new(StringComparer.Ordinal);
     private readonly Lock gate = new();
     private readonly Dictionary<string, Lock> reloadGates = scopes.ToDictionary(s => s.Root.Scope, _ => new Lock(), StringComparer.Ordinal);
 
@@ -52,24 +52,31 @@ public sealed class IdentityRosters(IReadOnlyList<RosterScope> scopes, IRosterSo
     /// <inheritdoc/>
     public IScopeRoster? For(string scope)
     {
-        // Both under one lock: a roster from before the full fetch must not count as fetched.
+        // Both under one lock: a roster from before the full fetch must not count as complete.
         lock (gate)
         {
             return verified.TryGetValue(scope, out var roster)
-                ? new IdentityScopeRoster(roster, byScope[scope].Self, fetched.Contains(scope), roleHolder)
+                ? new IdentityScopeRoster(roster, byScope[scope].Self, claimsKnown.Contains(scope), roleHolder)
                 : null;
         }
     }
 
     /// <summary>
-    /// Notes that the source now holds everything a hub returned for scope, and that the roster was loaded from it. From
-    /// then on the roster's claims count as known.
+    /// Sets whether the claims in scope's roster count as known: true once the roster was loaded from a source that holds
+    /// everything a hub returned, false when the source could not take a record.
     /// </summary>
-    public void MarkFetched(string scope)
+    public void SetClaimsKnown(string scope, bool known)
     {
         lock (gate)
         {
-            fetched.Add(scope);
+            if (known)
+            {
+                claimsKnown.Add(scope);
+            }
+            else
+            {
+                claimsKnown.Remove(scope);
+            }
         }
     }
 }

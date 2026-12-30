@@ -7,9 +7,9 @@ namespace Thalmesh.Agent.Crypto;
 /// <summary>
 /// One verified scope roster in the shape the agent uses. Everything comes from records that verified against the
 /// scope's pinned root and are not revoked. The holder of a role comes from the leases this node has seen.
-/// fetched: the whole roster came from a hub since the agent started, so a claim that is missing does not exist there.
+/// claimsKnown: the roster holds everything a hub returned since the agent started, so a missing claim means none.
 /// </summary>
-internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, bool fetched, Func<ScopeRoster, string, string?>? roleHolder) : IScopeRoster
+internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, bool claimsKnown, Func<ScopeRoster, string, string?>? roleHolder) : IScopeRoster
 {
     public string Scope => roster.Scope;
 
@@ -19,7 +19,7 @@ internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, bool 
 
     public IReadOnlyList<RosterNode> Nodes => [.. roster.Nodes().Select(ToNode)];
 
-    public IReadOnlyList<RosterClaim>? Claims => fetched && roster.ScopeRecord is not null
+    public IReadOnlyList<RosterClaim>? Claims => claimsKnown && roster.ScopeRecord is not null
         ? [.. roster.Claims().Select(c => new RosterClaim(c.HostNode, c.SchedulerRole, c.Epoch, c.Conflict))]
         : null;
 

@@ -139,7 +139,7 @@ public sealed partial class MailReceiver
             return true;
         }
 
-        if (record.SignerKeyId.Length > 0 && record.SignerKeyId != sender.IdentityKeyId)
+        if (record.SignerKeyId is not null && record.SignerKeyId != sender.IdentityKeyId)
         {
             Counters.Drop("sender's key replaced before delivery");
             return true;
@@ -151,7 +151,7 @@ public sealed partial class MailReceiver
             return true;
         }
 
-        if (!await delivery.DeliverAsync(parts[0], record.Kind, parts[1], record.SignerKeyId, parts[2], record.Body, ct))
+        if (!await delivery.DeliverAsync(parts[0], record.Kind, parts[1], record.SignerKeyId ?? string.Empty, parts[2], record.Body, ct))
         {
             return false;
         }

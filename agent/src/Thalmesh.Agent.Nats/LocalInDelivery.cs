@@ -10,7 +10,8 @@ public sealed class LocalInDelivery(INatsJSContext local) : ILocalDelivery
 {
     /// <summary>
     /// The header with the key id of the identity key that signed the Body, 32 lower-case hex digits. It is left out when
-    /// the signer is not known. Only the agent may publish on local.v1.in, so a client can trust it.
+    /// the signer is not known. A client cannot set or change it, but it can make the server
+    /// store a message again, header included (contracts 2.5).
     /// </summary>
     public const string SignerKeyIdHeader = "Thalmesh-Signer-Key-Id";
 

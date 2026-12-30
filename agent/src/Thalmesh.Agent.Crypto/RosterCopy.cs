@@ -24,8 +24,6 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
     private readonly Dictionary<string, SemaphoreSlim> gates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CopyState> states = new(StringComparer.Ordinal);
     private readonly Lock gate = new();
-    private long signerCapRefusals;
-    private long writeFailures;
 
     /// <inheritdoc/>
     public IReadOnlyList<SignedRecord> Records(string scope)
@@ -131,12 +129,6 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
         }
     }
 
-    /// <summary>Writes to the bucket that failed (and were skipped), since start.</summary>
-    public long WriteFailures => Interlocked.Read(ref writeFailures);
-
-    /// <summary>Records refused because their signer reached its bound (reason signer_cap), since start.</summary>
-    public long SignerCapRefusals => Interlocked.Read(ref signerCapRefusals);
-
     private async Task<bool> StoreCappedAsync(string scope, SignedRecord record, CopyState state, CancellationToken ct)
     {
         if (Settled(scope, record))
@@ -149,6 +141,7 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
         if (!replaces && !state.Cap.TryTake(record))
         {
             Interlocked.Increment(ref signerCapRefusals);
+            CountUnstored(scope);
             warn?.Invoke("ROSTER_" + scope + ": " + record.Type + " record refused (signer_cap: its signer holds " + SignerCap.PerType + ")");
             return false;
         }
@@ -156,7 +149,10 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
         var stored = false;
         try
         {
-            await TryAsync(scope, "put of a " + record.Type + " record", async () => stored = await StoreAsync(scope, record, ct));
+            if (!await TryAsync(scope, "put of a " + record.Type + " record", async () => stored = await StoreAsync(scope, record, ct)))
+            {
+                CountUnstored(scope);
+            }
         }
         finally
         {

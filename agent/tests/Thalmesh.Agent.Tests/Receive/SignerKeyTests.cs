@@ -55,6 +55,18 @@ public sealed class SignerKeyTests
     }
 
     [Fact]
+    public async Task AnUnorderedBodyWhoseSendersKeyWasReplacedMeanwhile_IsNotDelivered()
+    {
+        var h = new ReceiveHarness();
+        h.Delivery.Down = true;
+        await h.HandleAsync((await h.FromBAsync(unordered: true)).Bytes);
+        h.Roster.ReEnrolled("node-b", new string('0', 32));
+        h.Delivery.Down = false;
+        await h.TickAsync(TimeSpan.FromSeconds(1));
+        Assert.Empty(h.Delivery.Delivered);
+    }
+
+    [Fact]
     public async Task ARecordFiledWithoutAKey_IsDeliveredWithAnUnknownSigner()
     {
         var h = new ReceiveHarness();

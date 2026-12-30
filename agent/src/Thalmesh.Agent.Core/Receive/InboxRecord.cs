@@ -22,10 +22,10 @@ public sealed record InboxRecord
     public long DeadlineMs { get; init; }
 
     /// <summary>
-    /// Key id of the identity key that signed it, 32 lower-case hex digits. Empty in a record filed by an agent that did
+    /// Key id of the identity key that signed it, 32 lower-case hex digits. Null in a record filed by an agent that did
     /// not store it: the signer is then unknown.
     /// </summary>
-    public string SignerKeyId { get; init; } = string.Empty;
+    public string? SignerKeyId { get; init; }
 
     /// <summary>Handed to LOCAL_IN (or settled as unknown kind or skipped).</summary>
     public bool Delivered { get; init; }

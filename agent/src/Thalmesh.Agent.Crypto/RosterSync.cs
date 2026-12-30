@@ -24,14 +24,23 @@ public sealed class RosterSync(string scope, IHubRoster hub, RosterCopy copy, Id
     public TimeSpan RefreshEvery { get; init; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Fetches the whole roster once, storing each chunk as it arrives, and applies it; returns the changes made. Once
-    /// it completed, the scope's claims count as known; one that failed midway does not count.
+    /// Fetches the whole roster once, storing each chunk as it arrives, and applies it; returns the changes made. The
+    /// scope's claims count as known after a fetch that completed, brought a ScopeRecord (every hub in order holds one,
+    /// so without it the hub's store is empty or new) and left no valid record unstored.
     /// </summary>
-    public async Task<int> RefreshAsync(CancellationToken ct)
+    public Task<int> RefreshAsync(CancellationToken ct)
     {
-        var changes = await ApplyAsync(hub.GetAsync(ct), ct);
-        rosters.MarkFetched(scope);
-        return changes;
+        var scopeSeen = false;
+        return ApplyAsync(Chunks(), ct, whole: () => scopeSeen);
+
+        async IAsyncEnumerable<IReadOnlyList<SignedRecord>> Chunks()
+        {
+            await foreach (var chunk in hub.GetAsync(ct))
+            {
+                scopeSeen |= chunk.Any(r => r.Type == RecordType.Scope);
+                yield return chunk;
+            }
+        }
     }
 
     /// <summary>Follows the watch subject until it ends or fails (the supervisor restarts it).</summary>
@@ -53,13 +62,15 @@ public sealed class RosterSync(string scope, IHubRoster hub, RosterCopy copy, Id
     }
 
     // Stores every chunk, then reloads whenever anything was stored, also when fetching a later chunk failed (the
-    // error still ends the apply, after the reload).
-    private async Task<int> ApplyAsync(IAsyncEnumerable<IReadOnlyList<SignedRecord>> chunks, CancellationToken ct, bool force = false)
+    // error still ends the apply, after the reload). A valid record that could not be stored makes the claims unknown,
+    // because the copy may now show a claim that was replaced; only the next whole fetch (whole) makes them known again.
+    private async Task<int> ApplyAsync(IAsyncEnumerable<IReadOnlyList<SignedRecord>> chunks, CancellationToken ct, bool force = false, Func<bool>? whole = null)
     {
         await gate.WaitAsync(ct);
         try
         {
             var stored = 0;
+            var unstored = copy.Unstored(scope);
             try
             {
                 await foreach (var chunk in chunks.WithCancellation(ct))
@@ -69,10 +80,20 @@ public sealed class RosterSync(string scope, IHubRoster hub, RosterCopy copy, Id
             }
             finally
             {
+                if (copy.Unstored(scope) != unstored)
+                {
+                    rosters.SetClaimsKnown(scope, false);
+                }
+
                 if (stored > 0 || force || !loaded)
                 {
                     await ReloadLockedAsync();
                 }
+            }
+
+            if (whole?.Invoke() == true && copy.Unstored(scope) == unstored)
+            {
+                rosters.SetClaimsKnown(scope, true);
             }
 
             return stored;

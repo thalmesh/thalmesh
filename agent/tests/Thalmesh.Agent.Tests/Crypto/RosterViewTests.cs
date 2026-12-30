@@ -17,13 +17,14 @@ public sealed class RosterViewTests : IDisposable
 {
     private readonly FakeTimeProvider clock = new(DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000));
     private readonly RealScope scope;
+    private readonly FlakyBucket bucket = new();
     private readonly RosterCopy copy;
     private readonly IdentityRosters rosters;
 
     public RosterViewTests()
     {
         scope = new RealScope(new Dictionary<string, string> { ["node-a"] = "mbx0000000000a", ["node-b"] = "mbx0000000000b" }, clock.GetUtcNow().ToUnixTimeMilliseconds());
-        copy = new RosterCopy(new Dictionary<string, RootKey> { [RealScope.Scope] = scope.Root }, new Dictionary<string, IKvBucket> { [RealScope.Scope] = new MemoryKvBucket("ROSTER") }, clock);
+        copy = new RosterCopy(new Dictionary<string, RootKey> { [RealScope.Scope] = scope.Root }, new Dictionary<string, IKvBucket> { [RealScope.Scope] = bucket }, clock);
         rosters = new IdentityRosters([new RosterScope(scope.Root, "node-a")], copy, clock);
     }
 
@@ -80,6 +81,33 @@ public sealed class RosterViewTests : IDisposable
     public async Task WithoutAScopeRecord_ClaimsAreNotKnown()
     {
         await SyncOf(new Hub([])).RefreshAsync(CancellationToken.None);
+        AssertUnknown();
+    }
+
+    [Fact]
+    public async Task AnEmptyHub_DoesNotMakeAStoredCopysClaimsKnown()
+    {
+        await copy.OfferAsync(RealScope.Scope, [.. scope.Records, scope.Claim("a", "node-b", "dispatcher", 1)]);
+        await SyncOf(new Hub([])).RefreshAsync(CancellationToken.None);
+        AssertUnknown();
+    }
+
+    [Fact]
+    public async Task AClaimThatCannotBeStored_MakesClaimsUnknownUntilAWholeFetchStoresIt()
+    {
+        SignedRecord[] before = [.. scope.Records, scope.Claim("a", "node-b", "dispatcher", 1)];
+        var newer = scope.Claim("a", "node-b", "dispatcher", 2);
+        await SyncOf(new Hub(before)).RefreshAsync(CancellationToken.None);
+        Assert.True(View().ClaimsKnown);
+
+        bucket.FailPuts = 1;
+        await SyncOf(new Hub([.. before, newer])).RefreshAsync(CancellationToken.None);
+        AssertUnknown();
+        await SyncOf(new Hub([.. before, newer])).RefreshAsync(CancellationToken.None);
+        Assert.Equal(2UL, Assert.Single(View().Claims).Epoch);
+
+        bucket.FailPuts = 1;
+        await SyncOf(new Hub([scope.Claim("a", "node-b", "dispatcher", 3)])).WatchAsync(CancellationToken.None);
         AssertUnknown();
     }
 
