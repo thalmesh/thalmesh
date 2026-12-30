@@ -3,9 +3,9 @@ using Thalmesh.Messaging.V1;
 namespace Thalmesh.Hub.Records;
 
 /// <summary>
-/// Which of two leases of one role stands when two hubs held different ones (contract 3.3). Both must verify: a void
-/// lease loses to one that stands before this is asked. It uses no clock and no arrival order, so every hub ends with
-/// the same lease.
+/// Which of two leases of one role stands when two hubs held different ones (contract 3.3). Both must verify, and
+/// both be over or neither: a void lease loses to one that stands, and one that is over to one that is not, before this
+/// is asked. It uses no clock and no arrival order.
 /// </summary>
 public static class LeaseOrder
 {

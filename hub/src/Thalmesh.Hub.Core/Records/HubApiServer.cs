@@ -28,6 +28,7 @@ public sealed class HubApiServer
     private readonly IRecordVerifier verifier;
     private readonly Action<string> log;
     private readonly SemaphoreSlim writes = new(1, 1);
+    private readonly SharedLeasePuts shared;
     private long dropped;
     private long capped;
 
@@ -40,13 +41,18 @@ public sealed class HubApiServer
         this.lease = lease;
         this.verifier = verifier;
         this.log = log;
+        shared = new SharedLeasePuts(scope, conn, roster, lease, verifier, log);
     }
 
     /// <summary>
     /// The other hubs' part in the leases of every role but the hubs' own; null when this hub knows no other hub and
     /// decides alone. Set before the server runs.
     /// </summary>
-    public RoleLeaseShare? Share { get; set; }
+    public RoleLeaseShare? Share
+    {
+        get => shared.Share;
+        set => shared.Share = value;
+    }
 
     /// <summary>Requests whose reply subject was not an _INBOX_ subject, dropped unanswered.</summary>
     public long Dropped => Interlocked.Read(ref dropped);
@@ -95,6 +101,12 @@ public sealed class HubApiServer
             {
                 await foreach (var msg in sub.Msgs.ReadAllAsync(ct))
                 {
+                    if (shared.Takes(msg))
+                    {
+                        await shared.StartAsync(msg, () => AnswerAsync(msg, ct), ct);
+                        continue;
+                    }
+
                     await AnswerAsync(msg, ct);
                 }
 
@@ -166,8 +178,7 @@ public sealed class HubApiServer
         }
 
         // Outside the write lock: this waits for another hub.
-        if (subject == HubApi.LeasePut(scope) && Share is { } share && SharedRole(record!) is { } role
-            && await share.DecideElsewhereAsync(record!, role, forwarded, ct) is { } decided)
+        if (subject == HubApi.LeasePut(scope) && await shared.DecideElsewhereAsync(record!, forwarded, ct) is { } decided)
         {
             return decided.ToByteArray();
         }
@@ -187,6 +198,11 @@ public sealed class HubApiServer
     /// <summary>Keeps a lease read from another hub if it is to replace the stored one; see <see cref="LeaseStore.MergeAsync"/>.</summary>
     public async Task<bool> MergeLeaseAsync(SignedRecord record, CancellationToken ct)
     {
+        if (PutPrecheck.Check(record.ToByteArray(), roster.KnownSigners, out _) is not null)
+        {
+            return false;
+        }
+
         await writes.WaitAsync(ct);
         try
         {
@@ -195,19 +211,6 @@ public sealed class HubApiServer
         finally
         {
             writes.Release();
-        }
-    }
-
-    // The role of a lease that the hubs share, or null: the hubs' own role, or a record the store will refuse anyway.
-    private static string? SharedRole(SignedRecord record)
-    {
-        try
-        {
-            return record.Type == RecordType.Lease && LeaseRecord.Parser.ParseFrom(record.Record).Role is var role && role != HubLeaseLoop.Role ? role : null;
-        }
-        catch (InvalidProtocolBufferException)
-        {
-            return null;
         }
     }
 

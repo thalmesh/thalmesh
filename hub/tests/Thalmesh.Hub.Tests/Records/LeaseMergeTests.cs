@@ -31,7 +31,9 @@ public sealed class LeaseMergeTests
         await using var f = await ApiFixture.StartAsync();
         var store = await StoreAsync(f, f.Clock);
         Assert.False(await MergeAsync(f, store, "hub", LoopbackScope.HubNode, 1)); // the hubs' own role is not copied
-        Assert.True(await MergeAsync(f, store, Role, "node-n", LeaseStore.MaxCatchUp + 7)); // an empty store follows any epoch
+        Assert.False(await MergeAsync(f, store, Role, "node-n", LeaseStore.MaxFollow + 1)); // out of a hostile hub's reach
+        Assert.False(await store.MergeAsync(f.Records.Scope, f.Records.Lease(Role, "node-n", 1, long.MaxValue), await f.Roster.StateAsync(), f.Verifier));
+        Assert.True(await MergeAsync(f, store, Role, "node-n", LeaseStore.MaxCatchUp + 7)); // an empty store follows further than a put may go
         Assert.False(await MergeAsync(f, store, Role, "node-v", (2 * LeaseStore.MaxCatchUp) + 8));
         Assert.False(await MergeAsync(f, store, Role, "node-v", LeaseStore.MaxCatchUp + 6));
         Assert.False(await MergeAsync(f, store, Role, "node-v", LeaseStore.MaxCatchUp + 8, TimeSpan.FromMinutes(3))); // from the future

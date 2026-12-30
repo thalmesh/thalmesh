@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using NATS.Client.Core;
+using Thalmesh.Hub.Config;
 using Thalmesh.Hub.Lease;
 using Thalmesh.Hub.Service;
 using Thalmesh.Hub.Tests.Nats;
@@ -56,7 +57,7 @@ public sealed class PeerPathTests
         await RenderAndReloadAsync(s);
         await using var links = new PeerLinks(Peer, s.Service, () => s.Roster, auth, new PinnedCa(ca.CaFile).Validate);
         var merged = new ConcurrentQueue<Messaging.V1.SignedRecord>();
-        RoleLeaseShare Share(IPeerRequests hubs) => new(LoopbackScope.Scope, hubs, () => f.Roster.Published, Merge, f.Clock, _ => { });
+        RoleLeaseShare Share(IPeerRequests hubs) => new(LoopbackScope.Scope, hubs, () => f.Roster.Published, _ => true, Merge, f.Clock, _ => { });
         Task<bool> Merge(Messaging.V1.SignedRecord r, CancellationToken ct)
         {
             merged.Enqueue(r);
@@ -192,6 +193,50 @@ public sealed class PeerPathTests
         while (!done() && DateTime.UtcNow < deadline)
         {
             await Task.Delay(20);
+        }
+    }
+
+    // A put that waits for a hub that does not answer must not hold up the hub role's own puts.
+    [Fact]
+    public async Task ASharedPutThatWaitsDoesNotHoldUpTheHubRole()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var release = new TaskCompletionSource();
+        var asked = new TaskCompletionSource();
+        await using var fakes = new FakePeers();
+        fakes.Answers("hub-0", _ => []);
+        var slow = new Slow(new Before(fakes), asked, release.Task);
+        f.Server.Share = new RoleLeaseShare(LoopbackScope.Scope, slow, () => f.Roster.Published, _ => true, f.Server.MergeLeaseAsync, f.Clock, _ => { });
+        await f.Server.Share.RefreshAsync();
+        var now = f.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var waiting = ApiFixture.PutAsync(f.App, HubApi.LeasePut(LoopbackScope.Scope), f.Records.Lease("assistant", "node-n", 1, now));
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var own = await ApiFixture.PutAsync(f.App, HubApi.LeasePut(LoopbackScope.Scope), f.Records.Lease(HubLeaseLoop.Role, LoopbackScope.HubNode, 1, now));
+        Assert.True(own.Ok, own.Reason);
+        Assert.False(waiting.IsCompleted);
+        release.SetResult();
+        var decided = await waiting;
+        Assert.True(decided.Ok, decided.Reason); // nobody else answered, so this hub decided
+    }
+
+    // Holds every put back until it is released, and then does not answer it.
+    private sealed class Slow(IPeerRequests peers, TaskCompletionSource asked, Task release) : IPeerRequests
+    {
+        public string Self => peers.Self;
+
+        public List<(string Hub, List<INatsConnection> Conns)> Targets() => peers.Targets();
+
+        public async Task<byte[]?> RequestAsync(
+            List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null, NatsHeaders? headers = null)
+        {
+            if (subject != HubApi.LeasePut(LoopbackScope.Scope))
+            {
+                return await peers.RequestAsync(conns, subject, data, ct, timeout, headers);
+            }
+
+            asked.TrySetResult();
+            await release;
+            return null;
         }
     }
 

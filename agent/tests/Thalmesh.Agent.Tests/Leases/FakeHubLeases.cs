@@ -84,7 +84,7 @@ internal sealed class FakeHubLeases(Func<ScopeRoster> roster, TimeProvider clock
         var cur = LeaseRecord.Parser.ParseFrom(s.Record.Record);
         var gone = !roster().TryVerifyLease(s.Record, out _);
         var end = Now - TimeSpan.FromMinutes(10);
-        var expired = gone || s.StoredAt <= end || cur.RenewedAtUnixMs <= end.ToUnixTimeMilliseconds();
+        var expired = gone || s.StoredAt <= end || cur.RenewedAtUnixMs <= (end - TimeSpan.FromMinutes(2)).ToUnixTimeMilliseconds();
         if (l.Epoch > cur.Epoch + MaxCatchUp)
         {
             return "too far past the stored epoch";

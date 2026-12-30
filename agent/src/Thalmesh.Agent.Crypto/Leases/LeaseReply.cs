@@ -11,7 +11,7 @@ namespace Thalmesh.Agent.Crypto.Leases;
 public sealed record LeaseReply(SeenLease? Lease, ulong Epoch)
 {
     /// <summary>The highest epoch a hub accepts; anything above it is not a lease.</summary>
-    public const ulong MaxEpoch = 1_000_000_000;
+    public const ulong MaxEpoch = 1_000_000_000_000;
 
     /// <summary>The largest record a store takes (contracts 3.3).</summary>
     public const int MaxBytes = 8 * 1024;

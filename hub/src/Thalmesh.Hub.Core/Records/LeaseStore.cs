@@ -1,3 +1,4 @@
+using System.Globalization;
 using Google.Protobuf;
 using NATS.Client.KeyValueStore;
 using Thalmesh.Hub.Lease;
@@ -26,8 +27,14 @@ public sealed class LeaseStore
     /// <summary>The most epochs a catch-up may go past what this store holds (an empty store holds 0).</summary>
     public const ulong MaxCatchUp = 1024;
 
-    /// <summary>The highest lease epoch accepted; one takeover a minute would take two thousand years to reach it.</summary>
-    public const ulong MaxEpoch = 1_000_000_000;
+    /// <summary>
+    /// The most epochs a lease read from another hub may go past what this store holds when that is nothing, or a lease
+    /// that is over or void. A hub that was away must be able to follow; a hostile hub must not reach the maximum.
+    /// </summary>
+    public const ulong MaxFollow = 1_000_000;
+
+    /// <summary>The highest lease epoch accepted: 19 years of steps of <see cref="MaxFollow"/>, one per takeover time.</summary>
+    public const ulong MaxEpoch = 1_000_000_000_000;
 
     private readonly INatsKVStore kv;
     private readonly TimeProvider clock;
@@ -62,26 +69,10 @@ public sealed class LeaseStore
     /// <summary>Checks and stores a lease; returns the refusal reason, or null when stored.</summary>
     public async Task<string?> PutAsync(string scope, SignedRecord s, RosterState roster, IRecordVerifier v, CancellationToken ct = default)
     {
-        var (l, refusal0) = LeaseRules.Verify(s, roster, scope, v);
+        var (l, invalid) = Check(scope, s, roster, v);
         if (l is null)
         {
-            return refusal0;
-        }
-
-        if (l.Epoch == 0 || l.Epoch > MaxEpoch)
-        {
-            return $"epoch must be 1 to {MaxEpoch}";
-        }
-
-        if (l.RenewedAtUnixMs <= 0 || DateTimeOffset.FromUnixTimeMilliseconds(l.RenewedAtUnixMs) > clock.GetUtcNow() + RecordVerifier.Skew)
-        {
-            return "renewed_at is missing or in the future";
-        }
-
-        // Such a lease would be over the moment it is stored, or soon after, and its holder would not know why.
-        if (l.Role != HubLeaseLoop.Role && DateTimeOffset.FromUnixTimeMilliseconds(l.RenewedAtUnixMs) < clock.GetUtcNow() - RecordVerifier.Skew)
-        {
-            return "renewed_at is more than 2 minutes behind this hub's clock: the holder's clock or the hub's is wrong";
+            return invalid;
         }
 
         var stored = await GetAsync(l.Role, ct);
@@ -104,38 +95,89 @@ public sealed class LeaseStore
     }
 
     /// <summary>
+    /// What this hub can say about a put without its store: the decoded lease, or null with the reason it is refused.
+    /// </summary>
+    public (LeaseRecord? Lease, string Refusal) Check(string scope, SignedRecord s, RosterState roster, IRecordVerifier v)
+    {
+        var (l, invalid) = LeaseRules.Verify(s, roster, scope, v);
+        if (l is null)
+        {
+            return (null, invalid);
+        }
+
+        if (l.Epoch == 0 || l.Epoch > MaxEpoch)
+        {
+            return (null, $"epoch must be 1 to {MaxEpoch}");
+        }
+
+        // Both times are named: whoever reads the refusal has to find out whose clock is wrong.
+        var now = clock.GetUtcNow();
+        if (!HasPlausibleTime(l))
+        {
+            return (null, $"renewed_at {Time(l.RenewedAtUnixMs)} is missing or in the future, by this hub's clock {Time(now.ToUnixTimeMilliseconds())}");
+        }
+
+        // Such a lease would be over soon after it is stored, and its holder would not know why.
+        return l.Role != HubLeaseLoop.Role && l.RenewedAtUnixMs < (now - RecordVerifier.Skew).ToUnixTimeMilliseconds()
+            ? (null, $"renewed_at {Time(l.RenewedAtUnixMs)} is more than 2 minutes behind this hub's clock {Time(now.ToUnixTimeMilliseconds())}")
+            : (l, string.Empty);
+    }
+
+    /// <summary>
     /// Keeps a lease read from another hub when it is to replace the stored one (contract 3.3): it verifies now, and
-    /// the stored one is missing, void, or loses by <see cref="LeaseOrder"/>. While a stored lease is alive the epoch
-    /// rises by at most 1024; otherwise a hub that starts empty must be able to follow a role taken more often than
-    /// that. Returns whether it was stored. Never for the hub role, whose holder puts its lease on every hub itself.
+    /// the stored one is missing, void, over while the other is not, or loses by <see cref="LeaseOrder"/>. The epoch
+    /// rises by at most <see cref="MaxCatchUp"/> over a living lease, else by <see cref="MaxFollow"/>. Returns whether
+    /// it was stored. Never for the hub role, whose holder puts its lease on every hub itself.
     /// </summary>
     public async Task<bool> MergeAsync(string scope, SignedRecord s, RosterState roster, IRecordVerifier v, CancellationToken ct = default)
     {
         var (l, _) = LeaseRules.Verify(s, roster, scope, v);
-        if (l is null || l.Role == HubLeaseLoop.Role || l.Epoch == 0 || l.Epoch > MaxEpoch || l.RenewedAtUnixMs <= 0
-            || DateTimeOffset.FromUnixTimeMilliseconds(l.RenewedAtUnixMs) > clock.GetUtcNow() + RecordVerifier.Skew)
+        if (l is null || l.Role == HubLeaseLoop.Role || l.Epoch == 0 || l.Epoch > MaxEpoch || !HasPlausibleTime(l))
         {
             return false;
         }
 
+        var held = 0ul;
+        var room = MaxFollow;
         if (await GetAsync(l.Role, ct) is { } stored)
         {
             var cur = LeaseRecord.Parser.ParseFrom(stored.Record.Record);
-            var alive = Stands(stored.Record, cur, roster);
-            if (alive && !LeaseOrder.Replaces(l, cur))
+            held = cur.Epoch;
+            if (Stands(stored.Record, cur, roster))
             {
-                return false;
-            }
+                if (!Replaces(l, cur))
+                {
+                    return false;
+                }
 
-            if (alive && l.Epoch > cur.Epoch + MaxCatchUp && age.Of(stored.Record, cur, stored.StoredAt) < Takeover)
-            {
-                return false;
+                room = age.Of(stored.Record, cur, stored.StoredAt) < Takeover ? MaxCatchUp : MaxFollow;
             }
+        }
+
+        if (l.Epoch > held + room)
+        {
+            return false;
         }
 
         await kv.PutAsync("role." + l.Role, s.ToByteArray(), cancellationToken: ct);
         return true;
     }
+
+    // A holder that is gone must not displace one that is alive, whatever its epoch.
+    private bool Replaces(LeaseRecord candidate, LeaseRecord current)
+    {
+        var now = clock.GetUtcNow();
+        var over = LeaseAge.IsOver(current, now);
+        return LeaseAge.IsOver(candidate, now) == over ? LeaseOrder.Replaces(candidate, current) : over;
+    }
+
+    private static string Time(long ms) => ms is > 0 and < 253_402_300_800_000 // the year 10000
+        ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
+        : ms.ToString(CultureInfo.InvariantCulture);
+
+    // Compared as numbers: renewed_at comes from another node and need not be a time at all.
+    private bool HasPlausibleTime(LeaseRecord l) =>
+        l.RenewedAtUnixMs > 0 && l.RenewedAtUnixMs <= (clock.GetUtcNow() + RecordVerifier.Skew).ToUnixTimeMilliseconds();
 
     // False for a void lease: its holder is no longer a valid node allowed the role, or was enrolled again since (the
     // stored lease is signed by an old key).

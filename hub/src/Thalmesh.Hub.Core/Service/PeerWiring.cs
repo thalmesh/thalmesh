@@ -40,7 +40,7 @@ internal static class PeerWiring
             var copier = new RosterCopier(s.Scope, links, s.Roster, s.Service, TimeProvider.System, scopeLog);
             runners.Add(copier.RunAsync);
             var roster = s.Roster;
-            s.Api.Share = new RoleLeaseShare(s.Scope, links, () => roster.Published, s.Api.MergeLeaseAsync, TimeProvider.System, scopeLog);
+            s.Api.Share = new RoleLeaseShare(s.Scope, links, () => roster.Published, h => copier.CaughtUpWith([h]), s.Api.MergeLeaseAsync, TimeProvider.System, scopeLog);
             runners.Add(s.Api.Share.RunAsync);
             if (local is not null)
             {

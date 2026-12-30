@@ -34,6 +34,12 @@ internal sealed class HubGroup : IAsyncDisposable
 
     public Dictionary<string, HubApiServer> Hubs { get; } = [];
 
+    /// <summary>How far a hub's clock is ahead of the test's.</summary>
+    public ConcurrentDictionary<string, TimeSpan> Offsets { get; } = new();
+
+    /// <summary>Hubs (first) that do not have the roster of another one (second) in full.</summary>
+    public HashSet<(string Hub, string Of)> Behind { get; } = [];
+
     public ConcurrentQueue<(string From, string To, string Subject, bool Forwarded)> Calls { get; } = [];
 
     /// <summary>Starts hubs, each with the hub order its ScopeRecord names.</summary>
@@ -130,9 +136,18 @@ internal sealed class HubGroup : IAsyncDisposable
             Assert.True(v.Ok, v.Reason);
         }
 
-        var store = new LeaseStore(await kv.CreateStoreAsync("LEASE_" + hub), Clock);
+        var store = new LeaseStore(await kv.CreateStoreAsync("LEASE_" + hub), new HubClock(this, hub));
         var api = Hubs[hub] = new HubApiServer(nats.Service, LoopbackScope.Scope, roster, store, verifier, _ => { });
-        api.Share = new RoleLeaseShare(LoopbackScope.Scope, new Links(this, hub, order), () => roster.Published, api.MergeLeaseAsync, Clock, _ => { });
+        api.Share = new RoleLeaseShare(LoopbackScope.Scope, new Links(this, hub, order), () => roster.Published, h => !Behind.Contains((hub, h)), api.MergeLeaseAsync, Clock, _ => { });
+    }
+
+    private sealed class HubClock(HubGroup group, string hub) : TimeProvider
+    {
+        public override long TimestampFrequency => group.Clock.TimestampFrequency;
+
+        public override DateTimeOffset GetUtcNow() => group.Clock.GetUtcNow() + group.Offsets.GetValueOrDefault(hub);
+
+        public override long GetTimestamp() => group.Clock.GetTimestamp();
     }
 
     private sealed class Links(HubGroup group, string self, string[] order) : IPeerRequests
