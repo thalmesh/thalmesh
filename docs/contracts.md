@@ -89,6 +89,15 @@ Verification, the same in all three languages, with shared vectors in `identity/
 - The root key cannot be revoked by a RevocationRecord (it is refused). Replacing a root is a new scope.
 - NodeRecords are signed by an admin only; the root signs ScopeRecords, AdminRecords and revocations. roster.proto's comment that says "or the root" for NodeRecords is corrected.
 - **Revocation is permanent.** A revoked key_id never comes back, even when a NodeRecord re-enrols the same node id with a new key.
+  - Versions before c339c40 (30 Dec 2026) did not hold this. They compared the fields that a revocation names with the NodeRecords that carry the key, so any valid or once valid admin could undo a revocation, the root's included, by signing a NodeRecord of that key with other values. It was found in our own review of #16 and fixed in #23. Update every hub, agent and app; a revocation that was ignored because of such a difference counts after the update.
+- **What one hostile admin can do until the root revokes it.** An admin key is trusted for the whole scope. Whoever holds one, or steals one, can do this with well-formed records:
+  - **Nodes:** enrol nodes of its own with any role, enrol an existing node id again with another key and a later `enrolled_at`, or put a node out by a record of another node that names its key, mailbox or NATS user (N4).
+  - **Revocations:** revoke any node key and any other admin. Everything a revoked admin signed stops counting, its **node** revocations included, so a key that only such an admin revoked can be enrolled again. What the root revoked stays revoked.
+  - **Claims:** end or replace the scheduler of any host: with a claim at a higher epoch, with another role at the same epoch (a conflict, the host follows nobody), or by putting the host or the claim's signer out. So a host must show its owner when the scheduler it follows changes.
+  - **Leases:** void a lease by putting its holder out. The next node allowed the role takes over at once, and that can be a node the hostile admin enrolled.
+  - **Mail:** make hubs and senders drop the waiting mail of a node, by revoking its key (1.8).
+  - **After the root revoked the admin,** all of its records stop counting, and the earlier nodes, admins, revocations and claims count again. Two effects stay: **mail that was dropped is gone**, and a lease that moved does not move back by itself (when a node of the hostile admin held it, it is void, and the next allowed node takes it).
+  - **What it cannot do:** revoke the root, undo a revocation by the root, sign ScopeRecords or AdminRecords, or sign as an existing node. It reads only mail that is sealed to a key it enrolled, which includes later mail to a node id it took over.
 
 ### 1.5 Where the roster lives
 - On the hubs: KV bucket `ROSTER` in each scope account (section 3.3). The keys:
