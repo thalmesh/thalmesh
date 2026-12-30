@@ -31,7 +31,7 @@ func TestKeepIgnoresANonCountingRootRevocation(t *testing.T) {
 	if err := d.Put(rosterdir.RevokedKey(xid, rootK.PublicKey().KeyID(), sr.GetRecord()), sr); err != nil {
 		t.Fatal(err)
 	}
-	out, err := revokeAs(h, root, "root.key", keyIDOf(t, h, "admin.key"), "--keep", xid.String())
+	out, err := revokeAs(h, root, "root.key", keyIDOf(t, h, "admin.key"), "--keep", shownID(t, h, "admin.key", xid.String()))
 	if err != nil || strings.Contains(out, "already revoked by the root") {
 		t.Fatalf("--keep X: %v %q", err, out)
 	}
@@ -74,7 +74,7 @@ func TestStaleNodeRecordIsNotKept(t *testing.T) {
 	put("b.key", "conflict.stale", 1, "O") // B's enrolment, superseded
 	newKey, _ := put("c.key", rosterdir.NodeKey("n"), 2, "N")
 	out, err := revokeAs(h, root, "root.key", idOf(t, h, "b.key").String(), "--resign-key", h.path("c.key"),
-		"--reason", "retired", "--keep-node", "n")
+		"--reason", "retired", "--keep-node", shownID(t, h, "b.key", "n"))
 	if err == nil || !strings.Contains(err.Error(), "enrolled no node") {
 		t.Fatalf("--keep-node n of a superseded record: %v %q", err, out)
 	}

@@ -18,7 +18,8 @@ func TestNodeEnrolledAndRevokedBySameAdminIsListedAsLost(t *testing.T) {
 	putRecord(t, h, rosterdir.NodeKey("n"), nr)
 	putRevocation(t, h, "a.key", k.PublicKey().KeyID(), "n")
 	a := idOf(t, h, "a.key")
-	_, err := revokeAs(h, root, "root.key", a.String(), "--resign-key", h.path("c.key"), "--keep-node", "n", "--drop-all-revocations")
+	_, err := revokeAs(h, root, "root.key", a.String(), "--resign-key", h.path("c.key"),
+		"--keep-node", shownID(t, h, "a.key", "n"), "--drop-all-revocations")
 	want := "--keep-node n: n is not restorable here"
 	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "pair it again with a new key") {
 		t.Fatalf("--keep-node n not refused: %v", err)
@@ -57,8 +58,8 @@ func TestNodeValidElsewhereIsNotListedAsLost(t *testing.T) {
 }
 
 // B revoked C, who enrolled m: dropping that revocation makes C and m valid
-// again. --keep-all-nodes names no revival, so --allow-revive must.
-func TestKeepAllNodesReviveCheckEndToEnd(t *testing.T) {
+// again. No keep or drop answers for that, so --allow-revive must.
+func TestReviveCheckEndToEnd(t *testing.T) {
 	h, root := setup(t)
 	for _, k := range []string{"b.key", "c.key", "d.key"} {
 		addAdmin(t, h, k)
@@ -71,7 +72,8 @@ func TestKeepAllNodesReviveCheckEndToEnd(t *testing.T) {
 	putRecord(t, h, rosterdir.NodeKey("m"), m)
 	n1, _ := signNode(t, h, "b.key", "n1", 1, "n")
 	putRecord(t, h, rosterdir.NodeKey("n1"), n1)
-	base := []string{"--resign-key", h.path("d.key"), "--keep-all-nodes", "--drop", c.String()}
+	base := []string{"--resign-key", h.path("d.key"), "--keep-node", shownID(t, h, "b.key", "n1"),
+		"--drop", shownID(t, h, "b.key", c.String())}
 	_, err := revokeAs(h, root, "root.key", b.String(), base...)
 	if err == nil || !strings.Contains(err.Error(), "node m") || !strings.Contains(err.Error(), "--allow-revive <id>") {
 		t.Fatalf("revival of m not refused with --allow-revive: %v", err)

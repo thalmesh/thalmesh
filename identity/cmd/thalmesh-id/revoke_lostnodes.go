@@ -89,7 +89,7 @@ func findLostNodes(r, afterDrop *roster.Roster, snap rosterdir.Snapshot, admin i
 // --keep-node naming one; they are not an operator decision.
 func (p *planner) reportLostNodes(lost []lostNode) error {
 	for _, l := range lost {
-		if slices.Contains(p.f.keepNode, l.node) {
+		if slices.ContainsFunc(p.f.keepNode, func(id string) bool { return contentName(id) == l.node }) {
 			return fmt.Errorf("--keep-node %s: %s is not restorable here (enrolled and revoked by %s); pair it again with a new key after this revocation",
 				l.node, l.node, p.id)
 		}

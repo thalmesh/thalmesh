@@ -40,11 +40,11 @@ func TestRevokePullsEveryHubFirst(t *testing.T) {
 	h.hubs = fakeHubs{"hub-a": h.path("a")}
 	args := []string{"roster", "revoke", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
 		"--signer-key", h.path("root.key"), "--admin", keyIDOf(t, h, "admin.key"), "--resign-key", h.path("resigner.key"),
-		"--keep-all-nodes"}
+		"--keep-node", shownID(t, h, "admin.key", "hub-a")}
 	if _, err := h.run("", args...); err == nil || !strings.Contains(err.Error(), rid.String()) {
 		t.Fatalf("the pulled revocation of the rogue admin was not put to a decision: %v", err)
 	}
-	h.must("", append(args, "--keep", rid.String())...)
+	h.must("", append(args, "--keep", shownID(t, h, "admin.key", rid.String()))...)
 	rk, _ := rootKey("scope-a", root)
 	r, _ := roster.Load(rk, union(t, h.path("a"), h.path("roster")), h.now.UnixMilli())
 	if r.IsAdmin(rid) {

@@ -13,15 +13,11 @@ import (
 )
 
 func claimDecision(f revokeFlags) decision {
-	return decision{"keep-claim", "drop-claim", "", "drop-all-claims",
-		f.keepClaim, f.dropClaim, false, f.dropAllClaims}
+	return decision{"keep-claim", "drop-claim", "drop-all-claims", f.keepClaim, f.dropClaim, f.dropAllClaims}
 }
 
 // claimID names a claim by its content, host=role@epoch ("-" for no
-// scheduler). The operator decides on what an earlier run showed, and the
-// admin being revoked may write a new claim in between: that one must not be
-// signed by an honest admin on an answer given for another. So there is also
-// no flag that keeps every claim.
+// scheduler), for the reason contentID gives.
 func claimID(c roster.HostClaim) string {
 	role := c.SchedulerRole
 	switch {

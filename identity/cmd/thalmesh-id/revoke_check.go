@@ -15,8 +15,10 @@ import (
 // valid), nothing may become valid that --allow-revive does not name, and
 // nothing may drop out but the target and the nodes the operator dropped. A
 // kept node that was valid on the same key is not revived; any other one
-// must be named with --allow-revive too, since --keep-all-nodes names
-// nothing. Every kept claim must count as before. An --allow-revive id that the plan does not revive is refused.
+// must be named with --allow-revive too: keeping a record does not say that
+// its node may come back. Every kept revocation must count by itself, and
+// every kept claim as before. An
+// --allow-revive id that the plan does not revive is refused.
 func (p *planner) check(plan []write) error {
 	after := evaluate(p.root, p.snap, plan, p.now)
 	if after.IsAdmin(p.id) {
@@ -33,6 +35,9 @@ func (p *planner) check(plan []write) error {
 		if was, valid := p.r.Node(n); valid && was.KeyID != now.KeyID {
 			return fmt.Errorf("--keep-node %s: keeping it would move the node from key %s to %s", n, was.KeyID, now.KeyID)
 		}
+	}
+	if err := p.checkKeptRevocations(plan); err != nil {
+		return err
 	}
 	c := diff(p.r, after, adminKeyIDs(p.snap))
 	var unnamed []string

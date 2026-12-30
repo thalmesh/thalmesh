@@ -36,6 +36,7 @@ type planner struct {
 
 	keptNodes, droppedNodes   []string // the operator's node decisions
 	keptClaims, droppedClaims []string // the operator's claim decisions (host node ids)
+	keptRevs                  []keptRevocation
 }
 
 // revokeAdmin revokes an admin key (contracts 1.4, the revoke tool). It
@@ -98,7 +99,7 @@ func planAdminRevocation(f revokeFlags, root roster.RootKey, r *roster.Roster, s
 // plan lists the writes: kept node records, re-issued node revocations,
 // re-issued kept admin revocations, kept claims, the admin's own revocation last.
 func (p *planner) plan() ([]write, error) {
-	if !p.byRoot && (len(p.f.keep)+len(p.f.drop) > 0 || p.f.keepAll || p.f.dropAll) {
+	if !p.byRoot && (len(p.f.keep)+len(p.f.drop) > 0 || p.f.dropAll) {
 		return nil, errors.New("--keep/--drop decide revocations only when the root is the signer")
 	}
 	deps := collectSignedBy(p.r, p.snap, p.id)

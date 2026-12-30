@@ -89,7 +89,8 @@ func TestValidNodeBehindAnInvalidNewerRecordNeedsADecision(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "enrolled these nodes") {
 		t.Fatalf("no decision asked about n: %v", err)
 	}
-	if _, err := revokeAs(h, root, "root.key", b, "--resign-key", h.path("c.key"), "--keep-node", "n"); err != nil {
+	if _, err := revokeAs(h, root, "root.key", b, "--resign-key", h.path("c.key"),
+		"--keep-node", shownID(t, h, "b.key", "n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := loadDir(t, h, root).Node("n"); !ok {
@@ -98,15 +99,15 @@ func TestValidNodeBehindAnInvalidNewerRecordNeedsADecision(t *testing.T) {
 }
 
 // The admin revoked node-b's key and its NodeRecord is still around (a hub
-// serves it): --keep-all-nodes does not bring the key back.
-func TestKeepAllNodesDoesNotReviveARevokedNode(t *testing.T) {
+// serves it): dropping that revocation does not bring the key back.
+func TestADroppedRevocationDoesNotReviveTheAdminsNode(t *testing.T) {
 	h, root := setup(t)
 	addAdmin(t, h, "c.key")
 	nr, k := signNode(t, h, "admin.key", "node-b", 1, "b")
 	putRecord(t, h, rosterdir.NodeKey("node-b"), nr)
 	putRevocation(t, h, "admin.key", k.PublicKey().KeyID(), "node-b")
 	if _, err := revokeAs(h, root, "root.key", keyIDOf(t, h, "admin.key"), "--resign-key", h.path("c.key"),
-		"--keep-all-nodes", "--drop-all-revocations"); err != nil {
+		"--drop-all-revocations"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := loadDir(t, h, root).Node("node-b"); ok {
@@ -154,7 +155,7 @@ func TestKeptNodeMayNotMoveToAnotherKey(t *testing.T) {
 	putRecord(t, h, "conflict.newer", newer)
 	putRevocation(t, h, "b.key", newerKey.PublicKey().KeyID(), "n")
 	_, err := revokeAs(h, root, "root.key", keyIDOf(t, h, "b.key"), "--resign-key", h.path("z.key"),
-		"--keep-node", "n", "--drop-all-revocations")
+		"--keep-node", shownID(t, h, "b.key", "n"), "--drop-all-revocations")
 	if err == nil || !strings.Contains(err.Error(), "would move the node from key") {
 		t.Fatalf("n moved to another key: %v", err)
 	}

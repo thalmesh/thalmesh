@@ -141,7 +141,7 @@ func TestADroppedNodeThatStaysIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	pullRecords(t, h, root, again)
-	out, err := revokeAs(h, root, "root.key", idOf(t, h, "a.key").String(), "--drop-node", "h")
+	out, err := revokeAs(h, root, "root.key", idOf(t, h, "a.key").String(), "--drop-node", shownID(t, h, "a.key", "h"))
 	if err != nil || !strings.Contains(out, "note: h stays enrolled") {
 		t.Fatalf("%v\n%s", err, out)
 	}

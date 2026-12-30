@@ -1,0 +1,114 @@
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
+	"google.golang.org/protobuf/proto"
+)
+
+// contentID names a record by its content, name@<SHA-256 of the record>. The
+// operator decides on what an earlier run showed, and the admin being revoked
+// may sign another record for the same node or key in between (another key,
+// more roles, another node's mailbox): that one must not be signed by an
+// honest signer on an answer given for the first. So there is also no flag
+// that keeps everything. The hash is not shortened: that admin chooses both
+// records, so it could search for two that share a short one.
+func contentID(name string, record proto.Message) (string, error) {
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(record)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s@%x", name, sha256.Sum256(b)), nil
+}
+
+// contentName is the node or key id of a contentID.
+func contentName(id string) string {
+	name, _, _ := strings.Cut(id, "@")
+	return name
+}
+
+// nodesByContent indexes node records by contentID, sorted.
+func nodesByContent(nodes []*thalmeshv1.SignedRecord) ([]string, map[string]*thalmeshv1.NodeRecord, error) {
+	byID := map[string]*thalmeshv1.NodeRecord{}
+	for _, sr := range nodes {
+		var n thalmeshv1.NodeRecord
+		if proto.Unmarshal(sr.GetRecord(), &n) != nil {
+			continue
+		}
+		id, err := contentID(n.GetNodeId(), &n)
+		if err != nil {
+			return nil, nil, err
+		}
+		byID[id] = &n
+	}
+	return sortedIDs(byID), byID, nil
+}
+
+// revocationsByContent indexes revocations by contentID, sorted. One key may
+// have several with different content, and each is a decision of its own.
+func revocationsByContent(revs []*thalmeshv1.RevocationRecord) ([]string, map[string]*thalmeshv1.RevocationRecord, error) {
+	byID := map[string]*thalmeshv1.RevocationRecord{}
+	for _, rv := range revs {
+		id, err := contentID(fmt.Sprintf("%x", rv.GetKeyId()), rv)
+		if err != nil {
+			return nil, nil, err
+		}
+		byID[id] = rv
+	}
+	return sortedIDs(byID), byID, nil
+}
+
+// onlyKnownFields refuses to keep a record with fields that this version of
+// the tool cannot show: an honest signer must not sign what nobody saw.
+func onlyKnownFields(flag, id string, record proto.Message) error {
+	if len(record.ProtoReflect().GetUnknown()) > 0 {
+		return fmt.Errorf("--%s %s: the record has fields that this version of thalmesh-id does not know and cannot show; use a newer version, or drop it", flag, id)
+	}
+	return nil
+}
+
+func sortedIDs[T any](byID map[string]T) []string {
+	var ids []string
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// describeNodes says what keeping each record would sign.
+func describeNodes(ids []string, byID map[string]*thalmeshv1.NodeRecord) string {
+	s := ""
+	for _, id := range ids {
+		n := byID[id]
+		s += fmt.Sprintf("  %s: %s, key %x, roles %q, mailbox %q, NATS user %q, enrolled %s", id,
+			strings.ToLower(strings.TrimPrefix(n.GetKind().String(), "DEVICE_KIND_")), n.GetKeyId(), n.GetRolesAllowed(),
+			n.GetMailbox(), n.GetNatsUser(), showTime(n.GetEnrolledAtUnixMs()))
+		if len(n.GetHubLeafUrls())+len(n.GetAppWebsocketUrls()) > 0 || n.GetPeerNatsUser() != "" {
+			s += fmt.Sprintf(", leaf URLs %q, client URLs %q, peer NATS user %q",
+				n.GetHubLeafUrls(), n.GetAppWebsocketUrls(), n.GetPeerNatsUser())
+		}
+		s += "\n"
+	}
+	return s
+}
+
+// describeRevocations says what keeping each revocation would sign: hubs drop
+// the NATS user and purge the mailbox it names.
+func describeRevocations(ids []string, byID map[string]*thalmeshv1.RevocationRecord) string {
+	s := ""
+	for _, id := range ids {
+		rv := byID[id]
+		s += fmt.Sprintf("  %s: node %q, mailbox %q, NATS user %q, %s, revoked %s\n",
+			id, rv.GetNodeId(), rv.GetMailbox(), rv.GetNatsUser(),
+			strings.ToLower(strings.TrimPrefix(rv.GetReason().String(), "REVOCATION_REASON_")), showTime(rv.GetRevokedAtUnixMs()))
+	}
+	return s
+}
+
+func showTime(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339) }

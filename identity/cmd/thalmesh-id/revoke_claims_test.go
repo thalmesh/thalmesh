@@ -70,10 +70,10 @@ func TestADroppedHostHasNoClaimToDecide(t *testing.T) {
 	h, root := claimScope(t)
 	putClaim(t, h, "c.key", "new", 1)
 	c := idOf(t, h, "c.key").String()
-	if _, err := revokeAs(h, root, "root.key", c, "--drop-node", "h", "--keep-claim", "h=new@1", "--resign-key", h.path("b.key")); err == nil {
+	if _, err := revokeAs(h, root, "root.key", c, "--drop-node", shownID(t, h, "c.key", "h"), "--keep-claim", "h=new@1", "--resign-key", h.path("b.key")); err == nil {
 		t.Fatal("kept the claim of a dropped host")
 	}
-	if _, err := revokeAs(h, root, "root.key", c, "--keep-node", "h", "--keep-claim", "h=new@1", "--resign-key", h.path("b.key")); err != nil {
+	if _, err := revokeAs(h, root, "root.key", c, "--keep-node", shownID(t, h, "c.key", "h"), "--keep-claim", "h=new@1", "--resign-key", h.path("b.key")); err != nil {
 		t.Fatal(err)
 	}
 	wantClaim(t, h, root, "new", 1)
@@ -109,7 +109,7 @@ func TestARevivedAdminBringsItsClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantClaim(t, h, root, "new", 2)
-	base := []string{"--drop", b, "--allow-revive", b, "--resign-key", h.path("c.key")}
+	base := []string{"--drop", shownID(t, h, "a.key", b), "--allow-revive", b, "--resign-key", h.path("c.key")}
 	if _, err := revokeAs(h, root, "root.key", a, append(base, "--keep-claim", "h=new@2")...); err == nil || !strings.Contains(err.Error(), "scheduler revived, epoch 3") {
 		t.Fatalf("kept a claim that a revived admin's exceeds: %v", err)
 	}
@@ -153,9 +153,6 @@ func TestAKeptClaimIsTheOneShown(t *testing.T) {
 	if !loadDir(t, h, root).IsAdmin(a) {
 		t.Fatal("a refused run wrote something")
 	}
-	if _, err := revokeAs(h, root, "root.key", a.String(), "--keep-all-claims"); err == nil {
-		t.Fatal("there is a flag that keeps claims unseen")
-	}
 }
 
 // A stop before the admin's own revocation leaves the kept claims in place;
@@ -198,7 +195,7 @@ func TestAReSignersHigherClaimRefusesTheKeep(t *testing.T) {
 	if _, err := revokeAs(h, root, "a.key", c, "--drop-all-claims"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := revokeAs(h, root, "root.key", a, "--drop", c, "--allow-revive", c, "--resign-key", h.path("c.key"), "--keep-claim", "h=new@2")
+	_, err := revokeAs(h, root, "root.key", a, "--drop", shownID(t, h, "a.key", c), "--allow-revive", c, "--resign-key", h.path("c.key"), "--keep-claim", "h=new@2")
 	if err == nil || !strings.Contains(err.Error(), "signed a higher claim") {
 		t.Fatalf("a lower claim replaced the re-signer's own: %v", err)
 	}
@@ -219,7 +216,7 @@ func TestAChangeWithoutTheAdminsClaimIsOnlyAnnounced(t *testing.T) {
 	if _, err := revokeAs(h, root, "a.key", c, "--drop-all-claims"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := revokeAs(h, root, "root.key", a, "--drop", c, "--allow-revive", c)
+	out, err := revokeAs(h, root, "root.key", a, "--drop", shownID(t, h, "a.key", c), "--allow-revive", c)
 	if err != nil || !strings.Contains(out, "note: h now has scheduler revived, epoch 3 (before: scheduler now, epoch 2)") {
 		t.Fatalf("%v\n%s", err, out)
 	}
