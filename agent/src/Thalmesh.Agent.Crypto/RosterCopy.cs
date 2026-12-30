@@ -143,7 +143,7 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
             Interlocked.Increment(ref signerCapRefusals);
             CountUnstored(scope);
             warn?.Invoke("ROSTER_" + scope + ": " + record.Type + " record refused (signer_cap): admin key " + Convert.ToHexStringLower(record.Signature.KeyId.Span)
-                + " holds its " + SignerCap.PerType + "; scheduler claims of this scope count as unknown until the root revokes that key");
+                + " holds its " + SignerCap.PerType + "; scheduler claims of this scope count as unknown while a hub offers it (contracts 2.5)");
             return false;
         }
 
