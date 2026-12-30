@@ -47,10 +47,12 @@ func (b *Bed) LocalClient(n *Node, name string) (*LocalClient, error) {
 	return &LocalClient{Node: n, Name: name, nc: nc, js: js}, nil
 }
 
-// Send hands the agent a message for a mailbox or a role. A rejected send is a result, not an error.
+// Send hands the agent a message for a mailbox or a role, on an unordered lane. An ordered lane counts one sequence for
+// all its addressees, so a new holder of a role would wait 60 s for the messages that went to the old one. A rejected
+// send is a result, not an error.
 func (c *LocalClient) Send(to *thalmeshv1.Destination, payload proto.Message) (*thalmeshlocalv1.SendResult, error) {
 	body := &thalmeshv1.Body{
-		Destination: to, Lane: "main", MessageClass: thalmeshv1.MessageClass_MESSAGE_CLASS_EVENT,
+		Destination: to, Lane: "events", Unordered: true, MessageClass: thalmeshv1.MessageClass_MESSAGE_CLASS_EVENT,
 		From: &thalmeshv1.Sender{Name: c.Name, Kind: thalmeshv1.SenderKind_SENDER_KIND_NODE},
 	}
 	if err := kinds.Encode(body, payload); err != nil {

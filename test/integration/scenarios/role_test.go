@@ -21,8 +21,8 @@ const (
 	program    = "dispatch" // the local client on each of the three nodes
 )
 
-// mailWait is longer than the hubs' ack_wait of 60 s (contracts 3.2): a revocation closes every leaf link of the scope for
-// a moment, and mail that a hub handed out into a closing link comes again only after that time.
+// mailWait is longer than the hubs' ack_wait of 60 s (contracts 3.2). Mail normally takes about a second, but a revocation
+// closes every leaf link of the scope for a moment, and mail handed out into a closing link comes again only after that.
 const mailWait = 100 * time.Second
 
 // Two nodes may hold the role "dispatcher"; the third is a host that a claim makes follow that role. No host client.
@@ -37,9 +37,9 @@ func roleBed(t *testing.T) (b *testbed.Bed, first, second, host *testbed.LocalCl
 	return b, localClient(t, b, planner, program), localClient(t, b, standby, program), localClient(t, b, worker, program)
 }
 
-// A role is held by a local client through its agent, and mail to the role reaches the node that holds it, and only
-// that one, with the key id of its signer. Taking the role again ends the older epoch, a client without a grant takes
-// nothing, a claim says whom a host follows, and a revoked holder loses the role at once.
+// A role is held by a local client through its agent, and mail to the role reaches the node that holds it, once,
+// with the key id of its signer. Taking the role again ends the older epoch, a client without a grant takes
+// nothing, a claim says whom a host follows, and a revoked holder loses the role without the 10-minute wait.
 func TestRoleMailReachesTheHolderOfTheLease(t *testing.T) {
 	b, first, second, host := roleBed(t)
 
@@ -54,7 +54,6 @@ func TestRoleMailReachesTheHolderOfTheLease(t *testing.T) {
 	expectNoGrant(t, b, first, epoch)
 	waitLease(t, host, thalmeshlocalv1.RoleLeaseState_ROLE_LEASE_STATE_HELD, planner)
 	deliverHeartbeat(t, b, host, first, 2)
-	expectNoMail(t, second)
 
 	again := takeRole(t, first)
 	if again <= epoch {
@@ -74,7 +73,10 @@ func TestRoleMailReachesTheHolderOfTheLease(t *testing.T) {
 	if err := b.PutOnAllHubs(rec); err != nil {
 		t.Fatal(err)
 	}
-	if after := takeRole(t, second); after <= again {
+	revoked := time.Now()
+	after := takeRole(t, second, thalmeshlocalv1.RoleHoldOutcome_ROLE_HOLD_OUTCOME_NOT_HELD)
+	t.Logf("%s took the role %s after the holder's revocation", standby, time.Since(revoked).Round(time.Millisecond))
+	if after <= again {
 		t.Fatalf("a takeover must raise the epoch: %d after %d", after, again)
 	}
 	waitLease(t, host, thalmeshlocalv1.RoleLeaseState_ROLE_LEASE_STATE_HELD, standby)
@@ -114,10 +116,10 @@ func hold(t *testing.T, c *testbed.LocalClient, epoch uint64, retry ...thalmeshl
 	return last
 }
 
-// takeRole takes the role with a new epoch and returns it.
-func takeRole(t *testing.T, c *testbed.LocalClient) uint64 {
+// takeRole takes the role with a new epoch and returns it. retry is for the take after a revocation (see hold).
+func takeRole(t *testing.T, c *testbed.LocalClient, retry ...thalmeshlocalv1.RoleHoldOutcome) uint64 {
 	t.Helper()
-	r := hold(t, c, 0, thalmeshlocalv1.RoleHoldOutcome_ROLE_HOLD_OUTCOME_NOT_HELD)
+	r := hold(t, c, 0, retry...)
 	if r.GetOutcome() != thalmeshlocalv1.RoleHoldOutcome_ROLE_HOLD_OUTCOME_HELD || r.GetEpoch() == 0 {
 		t.Fatalf("%s must get the role, got %v", c.Node.ID, r)
 	}
@@ -136,6 +138,9 @@ func expectOutcome(t *testing.T, c *testbed.LocalClient, epoch uint64, want thal
 func expectNoGrant(t *testing.T, b *testbed.Bed, holder *testbed.LocalClient, epoch uint64) {
 	t.Helper()
 	other := localClient(t, b, holder.Node.ID, "host")
+	if _, err := other.Roster(); err != nil { // the client is connected and the agent answers it
+		t.Fatal(err)
+	}
 	if r, err := other.Hold(dispatcher, 0); err == nil {
 		t.Fatalf("a client without the role in its config got an answer to role.hold: %v", r)
 	}

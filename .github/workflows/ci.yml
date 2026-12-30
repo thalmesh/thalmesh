@@ -200,6 +200,16 @@ jobs:
       - uses: ./.github/actions/messaging
         with:
           token: ${{ github.token }}
+      - name: cache tool downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/dl
+          key: tools-scenarios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/fetch-go.sh', 'agent/scripts/fetch-tools.sh') }}
+      - name: cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/nuget-packages
+          key: nuget-scenarios-${{ runner.os }}-${{ hashFiles('hub/**/packages.lock.json', 'agent/**/packages.lock.json', 'identity/csharp/**/packages.lock.json') }}
       - name: go toolchain
         run: .github/scripts/fetch-go.sh test/integration/go.mod
       - name: run
