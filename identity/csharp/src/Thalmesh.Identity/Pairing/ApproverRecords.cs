@@ -166,7 +166,7 @@ public static class ApproverRecords
             return true;
         }
 
-        return roster.Revocations().Any(rv => rv.Mailbox == request.Mailbox || rv.NatsUser == request.NatsUser);
+        return roster.RevocationNames(request.NatsUser, request.Mailbox);
     }
 
     /// <summary>The request's mailbox or node id names an inbox node n holds (its mailbox, or its node id when it is a hub with a peer user).</summary>

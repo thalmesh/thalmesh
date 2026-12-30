@@ -20,6 +20,7 @@ type Roster struct {
 	admins      map[idkey.KeyID]adminKey
 	known       map[idkey.KeyID]adminKey
 	revoked     map[idkey.KeyID]*thalmeshv1.RevocationRecord
+	named       map[string]bool // "u:" NATS users and "m:" mailboxes that valid revocations name
 	nodes       map[string]NodeView
 	byKey       map[idkey.KeyID]string
 	epochs      map[string]EpochKey
@@ -51,6 +52,7 @@ func newRoster(root RootKey) *Roster {
 		root:    root,
 		admins:  map[idkey.KeyID]adminKey{},
 		revoked: map[idkey.KeyID]*thalmeshv1.RevocationRecord{},
+		named:   map[string]bool{},
 		nodes:   map[string]NodeView{},
 		byKey:   map[idkey.KeyID]string{},
 		epochs:  map[string]EpochKey{},
@@ -163,11 +165,10 @@ func (r *Roster) IsAdmin(keyID idkey.KeyID) bool {
 // IsRevoked reports whether keyID has a valid revocation.
 func (r *Roster) IsRevoked(keyID idkey.KeyID) bool { return r.revoked[keyID] != nil }
 
-// Revocations returns the valid revocation records, ordered by key id. Their
-// node_id, nats_user and mailbox are what the signer says and are checked
-// against nothing: show them, or refuse a new device that asks for the same
-// NATS user or mailbox, but never drop a user or mail because of them
-// (contracts 1.4).
+// Revocations returns the valid revocation records, one per revoked key,
+// ordered by key id. Their node_id, nats_user and mailbox are what the signer
+// says and are checked against nothing: never drop a user or mail because of
+// them (contracts 1.4). RevocationNames answers for all valid revocations.
 func (r *Roster) Revocations() []*thalmeshv1.RevocationRecord {
 	ids := make([]idkey.KeyID, 0, len(r.revoked))
 	for id := range r.revoked {
@@ -179,6 +180,21 @@ func (r *Roster) Revocations() []*thalmeshv1.RevocationRecord {
 		out[i] = r.revoked[id]
 	}
 	return out
+}
+
+// RevocationNames reports whether any valid revocation names the NATS user or
+// the mailbox. A key can have several, and Revocations shows one of them.
+func (r *Roster) RevocationNames(natsUser, mailbox string) bool {
+	return r.named["u:"+natsUser] || r.named["m:"+mailbox]
+}
+
+func (r *Roster) addNamed(rv *thalmeshv1.RevocationRecord) {
+	if u := rv.GetNatsUser(); u != "" {
+		r.named["u:"+u] = true
+	}
+	if m := rv.GetMailbox(); m != "" {
+		r.named["m:"+m] = true
+	}
 }
 
 func compareStrings(a, b string) int {

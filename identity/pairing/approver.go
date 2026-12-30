@@ -160,12 +160,7 @@ func claimTaken(r *roster.Roster, q *thalmeshv1.JoinRequest, id idkey.KeyID) boo
 	if slices.Contains(r.AdminNATSUsers(), q.GetNatsUser()) {
 		return true
 	}
-	for _, rv := range r.Revocations() {
-		if rv.GetMailbox() == q.GetMailbox() || rv.GetNatsUser() == q.GetNatsUser() {
-			return true
-		}
-	}
-	return false
+	return r.RevocationNames(q.GetNatsUser(), q.GetMailbox())
 }
 
 // ReEnrolRevocation revokes the identity key of a node being re-enrolled,
