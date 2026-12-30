@@ -20,9 +20,19 @@ public sealed class ConfigInForce(HttpClient http, NodeServerSettings settings, 
     {
         var since = clock.GetTimestamp();
         var warned = false;
-        while (!await InForceAsync(ct))
+
+        // Twice in a row: the first /varz of a server's life can show the new tag while a reload is still applying the
+        // permissions to the clients already connected.
+        var seen = 0;
+        while (true)
         {
-            if (clock.GetElapsedTime(since) >= RetryEvery)
+            seen = await InForceAsync(ct) ? seen + 1 : 0;
+            if (seen == 2)
+            {
+                return;
+            }
+
+            if (seen == 0 && clock.GetElapsedTime(since) >= RetryEvery)
             {
                 since = clock.GetTimestamp();
                 if (!warned)
