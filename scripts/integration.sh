@@ -6,8 +6,9 @@
 #   HOST_CLIENT_BUS_PKG=<package path of its thalmesh bus> scripts/integration.sh [go test flags, e.g. -run Revoked]
 #
 # The app driver is built against this repository's own Swift client (client/swift), so it needs no host client.
-# Optional: IT_SKIP_APP=1 (do not build the app driver; the app scenario then fails, saying so), GO (a go 1.26
-# command). test/integration/README.md says what each variable names.
+# Optional: IT_SKIP_APP=1 (do not build the app driver; the app scenario then fails, saying so), IT_SKIP_BUS=1 (the same
+# for the host client's bus driver, and the HOST_CLIENT_ variables are not needed), GO (a go 1.26 command).
+# test/integration/README.md says what each variable names.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,14 +20,15 @@ need() { # variable
     exit 2
   fi
 }
-need HOST_CLIENT_REPO
-if [ ! -d "$HOST_CLIENT_REPO" ]; then
-  echo "integration: HOST_CLIENT_REPO is not a folder: $HOST_CLIENT_REPO" >&2
-  exit 2
+if [ "${IT_SKIP_BUS:-}" != "1" ]; then
+  need HOST_CLIENT_REPO
+  if [ ! -d "$HOST_CLIENT_REPO" ]; then
+    echo "integration: HOST_CLIENT_REPO is not a folder: $HOST_CLIENT_REPO" >&2
+    exit 2
+  fi
+  need HOST_CLIENT_BUS_REF
+  need HOST_CLIENT_BUS_PKG
 fi
-need HOST_CLIENT_BUS_REF
-need HOST_CLIENT_BUS_PKG
-bus_ref="$HOST_CLIENT_BUS_REF"
 if [ -z "${GO:-}" ]; then
   if command -v mise >/dev/null 2>&1; then GO="mise x go@1.26.12 -- go"; else GO="go"; fi
 fi
@@ -64,13 +66,17 @@ export_host_client() {
   ln -sfn "$dir" "$tools/$name"
 }
 
-step "build: the host client bus driver (host client at $bus_ref, unchanged; the driver is built in an export)"
-export_host_client "$bus_ref" hostclient-bus
-module="$(awk '/^module /{print $2}' "$tools/hostclient-bus/go.mod")"
-mkdir -p "$tools/hostclient-bus/cmd/thalmesh-itest-driver" "$tools/bin"
-sed -e "s|hostclient.invalid/HOST_CLIENT_BUS_PKG|$module/$HOST_CLIENT_BUS_PKG|" -e '/^\/\/go:build ignore/d' "$it/busdriver/main.go" \
-  > "$tools/hostclient-bus/cmd/thalmesh-itest-driver/main.go"
-(cd "$tools/hostclient-bus" && $GO build -o "$tools/bin/busdriver" ./cmd/thalmesh-itest-driver)
+bus_driver=""
+if [ "${IT_SKIP_BUS:-}" != "1" ]; then
+  step "build: the host client bus driver (host client at $HOST_CLIENT_BUS_REF, unchanged; the driver is built in an export)"
+  export_host_client "$HOST_CLIENT_BUS_REF" hostclient-bus
+  module="$(awk '/^module /{print $2}' "$tools/hostclient-bus/go.mod")"
+  mkdir -p "$tools/hostclient-bus/cmd/thalmesh-itest-driver" "$tools/bin"
+  sed -e "s|hostclient.invalid/HOST_CLIENT_BUS_PKG|$module/$HOST_CLIENT_BUS_PKG|" -e '/^\/\/go:build ignore/d' "$it/busdriver/main.go" \
+    > "$tools/hostclient-bus/cmd/thalmesh-itest-driver/main.go"
+  (cd "$tools/hostclient-bus" && $GO build -o "$tools/bin/busdriver" ./cmd/thalmesh-itest-driver)
+  bus_driver="$tools/bin/busdriver"
+fi
 
 app_driver=""
 if [ "${IT_SKIP_APP:-}" != "1" ]; then
@@ -102,7 +108,7 @@ export IT_DOTNET="$tools/dotnet/dotnet" DOTNET_ROOT="$tools/dotnet"
 export IT_HUB_CLI="$root/hub/src/Thalmesh.Hub/bin/$bin/thalmesh-hub.dll"
 export IT_AGENT="$root/agent/src/Thalmesh.Agent/bin/$bin/thalmesh-agent.dll"
 export IT_ID_CLI="$tools/bin/thalmesh-id"
-export IT_BUS_DRIVER="$tools/bin/busdriver"
+export IT_BUS_DRIVER="$bus_driver"
 export IT_APP_DRIVER="$app_driver"
 export IT_PIDFILE="$run/pids"
 cd "$it"

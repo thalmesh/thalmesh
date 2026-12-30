@@ -22,7 +22,7 @@ const (
 	kindApp  = thalmeshv1.DeviceKind_DEVICE_KIND_APP
 )
 
-// Bed is one running testbed: two independent hubs, two nodes with their agents, and an enrolled app.
+// Bed is one running testbed: two independent hubs, the nodes with their agents, and an enrolled app.
 type Bed struct {
 	T     testing.TB
 	Tools Tools
@@ -31,6 +31,7 @@ type Bed struct {
 	Hubs  map[string]*Hub
 	Nodes map[string]*Node
 	App   *Member
+	specs []NodeSpec
 	opts  Options
 	certs Certs
 	procs procs
@@ -42,6 +43,8 @@ type Options struct {
 	// HubAgents gives each hub host a node server and a node agent, and the hub service its local_agent, so that the
 	// hub-role lease loop runs: the agent signs the hub's leases.
 	HubAgents bool
+	// Nodes are the scope's nodes besides the hubs. Without it: NodeA and NodeB, with the host client only.
+	Nodes []NodeSpec
 }
 
 // Start sets a scope up in the order an operator does: enrol the hubs and start them, enrol the nodes and the app and
@@ -55,14 +58,14 @@ func StartWith(t testing.TB, opts Options) *Bed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &Bed{T: t, Tools: tools, Dir: t.TempDir(), Hubs: map[string]*Hub{}, Nodes: map[string]*Node{}, opts: opts}
+	b := &Bed{T: t, Tools: tools, Dir: t.TempDir(), Hubs: map[string]*Hub{}, Nodes: map[string]*Node{}, specs: opts.nodes(), opts: opts}
 	b.procs.pidFile = tools.PidFile
 	b.procs.home = filepath.Join(b.Dir, "home")
 	if err := os.MkdirAll(b.procs.home, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(b.Close)
-	for _, step := range []func() error{b.startHubs, b.enrolMembers, b.startNodes, b.waitEpochKeys} {
+	for _, step := range []func() error{b.startHubs, b.enrolMembers, b.claimSchedulers, b.startNodes, b.waitEpochKeys} {
 		if err := step(); err != nil {
 			t.Fatal(err)
 		}
@@ -114,16 +117,14 @@ func (b *Bed) startHubs() error {
 // enrolMembers pairs the nodes and the app and puts every record of the roster folder on every hub, as the admin, so a
 // bed start does not wait for the hub-to-hub roster copy (it runs once a minute). The roster scenario shows the copy.
 func (b *Bed) enrolMembers() error {
-	var err error
-	for _, id := range []string{NodeA, NodeB} {
+	for _, spec := range b.specs {
 		nodePorts, err := b.ports.pick(2)
 		if err != nil {
-			return portsError("node "+id, err)
+			return portsError("node "+spec.ID, err)
 		}
-		if b.Nodes[id], err = newNode(id, filepath.Join(b.Dir, id), nodePorts); err != nil {
-			return err
-		}
-		if err := b.Scope.Enrol(b.Nodes[id].Member); err != nil {
+		n := newNode(spec, filepath.Join(b.Dir, spec.ID), nodePorts)
+		b.Nodes[spec.ID] = n
+		if err := b.Scope.Enrol(n.Member); err != nil {
 			return err
 		}
 	}
@@ -135,10 +136,10 @@ func (b *Bed) enrolMembers() error {
 	if err != nil {
 		return err
 	}
+	if err := b.PutOnAllHubs(recs...); err != nil {
+		return err
+	}
 	for _, id := range b.Scope.Hubs {
-		if err := b.PutRecords(b.Hubs[id], recs...); err != nil {
-			return err
-		}
 		if err := b.WaitConsumers(b.Hubs[id], 30*time.Second); err != nil {
 			return err
 		}
@@ -147,13 +148,13 @@ func (b *Bed) enrolMembers() error {
 }
 
 func (b *Bed) startNodes() error {
-	for _, id := range []string{NodeA, NodeB} {
-		if err := b.writeNodeFiles(b.Nodes[id]); err != nil {
+	for _, spec := range b.specs {
+		if err := b.writeNodeFiles(b.Nodes[spec.ID]); err != nil {
 			return err
 		}
 	}
-	for _, id := range []string{NodeA, NodeB} {
-		n := b.Nodes[id]
+	for _, spec := range b.specs {
+		n := b.Nodes[spec.ID]
 		b.ports.release(n.ports()...)
 		if err := b.StartNodeServer(n); err != nil {
 			return err

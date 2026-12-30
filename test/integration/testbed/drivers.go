@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -75,11 +76,17 @@ func (b *Bed) AgentView(n *Node) (AgentView, error) {
 	return out, err
 }
 
+// errNoBusDriver fails a scenario that needs the host client's bus when its driver was not built (IT_SKIP_BUS=1).
+var errNoBusDriver = errors.New("IT_BUS_DRIVER is not set: this scenario needs the host client's bus driver")
+
 func (b *Bed) busArgs(n *Node, cmd string) []string {
 	return []string{cmd, "--url", n.URL(), "--seed", n.HostSeed(), "--scope", b.Scope.Name}
 }
 
 func (b *Bed) ctOnce(n *Node, out any, cmd string, args ...string) error {
+	if b.Tools.BusDriver == "" {
+		return errNoBusDriver
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), childTimeout)
 	defer cancel()
 	c := exec.CommandContext(ctx, b.Tools.BusDriver, append(b.busArgs(n, cmd), args...)...)
@@ -108,6 +115,9 @@ type Recv struct {
 // StartRecv starts node's host client subscribing to assistant notes on LOCAL_IN through durable. It ends after
 // count Bodies plus a quiet period in which no further Body may arrive, or after within.
 func (b *Bed) StartRecv(n *Node, durable string, count int, within time.Duration) (*Recv, error) {
+	if b.Tools.BusDriver == "" {
+		return nil, errNoBusDriver
+	}
 	args := append(b.busArgs(n, "recv"), "--durable", durable, "--count", strconv.Itoa(count), "--timeout", within.String())
 	return b.startDriver("recv "+n.ID, filepath.Join(n.Dir, "recv-"+durable), b.Tools.BusDriver, args...)
 }

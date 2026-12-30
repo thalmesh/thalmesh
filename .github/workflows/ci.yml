@@ -30,6 +30,7 @@ jobs:
       agent: ${{ steps.changed.outputs.agent }}
       hub: ${{ steps.changed.outputs.hub }}
       testbed-vet: ${{ steps.changed.outputs.testbed-vet }}
+      scenarios: ${{ steps.changed.outputs.scenarios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,9 +39,11 @@ jobs:
       - name: what changed
         id: changed
         shell: bash
-        # A pull request is tested as its merge commit, so its first parent is the base.
+        # A pull request is tested as its merge commit, so its first parent is the base. One into another branch than main
+        # is tested in full: it can be pointed at main later without a new run, and its result then counts for changes
+        # that this run did not compare.
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
             git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/paths"
             .github/scripts/changed.sh < "$RUNNER_TEMP/paths" | tee -a "$GITHUB_OUTPUT"
           else
@@ -159,8 +162,8 @@ jobs:
       - name: test
         run: .github/scripts/dotnet-test.sh hub/scripts/dotnet.sh hub/tests/Thalmesh.Hub.Tests
 
-  # The integration testbed (test/integration) has its own module and runs by hand (scripts/integration.sh). This keeps it
-  # compiling: it needs neither the host client nor Swift.
+  # The integration testbed (test/integration) has its own module. This keeps all of it compiling; most scenarios need the
+  # host client or Swift and run by hand (scripts/integration.sh).
   testbed-vet:
     needs: changes
     if: needs.changes.outputs.testbed-vet == 'true'
@@ -183,6 +186,24 @@ jobs:
       - name: go vet
         working-directory: test/integration
         run: go vet ./...
+
+  # The scenarios that need neither the host client nor the app: real hubs, node servers and agents on loopback.
+  scenarios:
+    needs: changes
+    if: needs.changes.outputs.scenarios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/messaging
+        with:
+          token: ${{ github.token }}
+      - name: go toolchain
+        run: .github/scripts/fetch-go.sh test/integration/go.mod
+      - name: run
+        run: .github/scripts/scenarios.sh
 
   # macOS for CryptoKit. One macOS job for both Swift suites: hosted macOS runners are scarce, and two macOS jobs per run often left one
   # unacquired. Each suite runs only when the change needs it. The root package targets macOS 14 / iOS 17.
@@ -212,7 +233,7 @@ jobs:
         run: swift test --filter ThalmeshClientTests
 
   gate:
-    needs: [changes, identity-go, identity-csharp, swift, agent, hub, testbed-vet]
+    needs: [changes, identity-go, identity-csharp, swift, agent, hub, testbed-vet, scenarios]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -14,7 +14,7 @@ type Tools struct {
 	HubCLI     string // IT_HUB_CLI: thalmesh-hub (hub/src/Thalmesh.Hub) dll
 	Agent      string // IT_AGENT: thalmesh-agent (agent/src/Thalmesh.Agent) dll
 	IDCLI      string // IT_ID_CLI: thalmesh-id binary (identity/cmd/thalmesh-id)
-	BusDriver  string // IT_BUS_DRIVER: the host client bus driver binary
+	BusDriver  string // IT_BUS_DRIVER: the host client bus driver binary ("" when it was not built)
 	AppDriver  string // IT_APP_DRIVER: the app client driver binary ("" when it was not built)
 	PidFile    string // IT_PIDFILE: every started pid is appended here
 }
@@ -33,7 +33,7 @@ func ToolsFromEnv() (Tools, error) {
 	}
 	required := map[string]string{
 		"IT_NATS_SERVER": t.NatsServer, "IT_DOTNET": t.Dotnet, "IT_HUB_CLI": t.HubCLI,
-		"IT_AGENT": t.Agent, "IT_ID_CLI": t.IDCLI, "IT_BUS_DRIVER": t.BusDriver,
+		"IT_AGENT": t.Agent, "IT_ID_CLI": t.IDCLI,
 	}
 	for name, path := range required {
 		if path == "" {

@@ -48,6 +48,11 @@ func (b *Bed) hostConn(n *Node) (*nats.Conn, error) {
 	if n.hubHost {
 		client = "hub"
 	}
+	return n.dial(client)
+}
+
+// dial connects to the node's server as one of its local clients, with the reply prefix the agent grants that client.
+func (n *Node) dial(client string) (*nats.Conn, error) {
 	opt, err := nats.NkeyOptionFromSeed(n.LocalSeed(client))
 	if err != nil {
 		return nil, err

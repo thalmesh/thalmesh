@@ -74,6 +74,9 @@ func NewScope(idCLI, dir, name string, hubs []string) (*Scope, error) {
 	if s.AdminNKey, err = NewNKey(); err != nil {
 		return nil, err
 	}
+	if err = writeAtomic(s.adminSeedPath(), []byte(s.AdminNKey.Seed)); err != nil {
+		return nil, err
+	}
 	root, err := s.thalmeshID("", "keygen", "--out", s.rootKeyPath())
 	if err != nil {
 		return nil, err
@@ -138,35 +141,38 @@ func (s *Scope) Revocation(id string) (*thalmeshv1.SignedRecord, error) {
 	if _, ok := s.Members[id]; !ok {
 		return nil, fmt.Errorf("testbed: no member %q", id)
 	}
-	before, err := s.revocations()
-	if err != nil {
-		return nil, err
-	}
-	_, err = s.thalmeshID("", "roster", "revoke", "--dir", s.rosterDir().Path, "--scope", s.Name,
-		"--root-pub", s.RootPublic, "--signer-key", s.adminKeyPath(), "--node", id, "--reason", "compromised")
-	if err != nil {
-		return nil, err
-	}
-	after, err := s.revocations()
-	if err != nil {
-		return nil, err
-	}
-	for _, rec := range after {
-		if !slices.ContainsFunc(before, func(o *thalmeshv1.SignedRecord) bool { return proto.Equal(o, rec) }) {
-			return rec, nil
-		}
-	}
-	return nil, fmt.Errorf("testbed: thalmesh-id roster revoke left no new revocation for %q", id)
+	return s.newRecord(thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, "roster", "revoke", "--dir", s.rosterDir().Path,
+		"--scope", s.Name, "--root-pub", s.RootPublic, "--signer-key", s.adminKeyPath(), "--node", id, "--reason", "compromised")
 }
 
-func (s *Scope) revocations() ([]*thalmeshv1.SignedRecord, error) {
-	recs, err := s.Records()
+// Claim names the scheduler role that a host follows, with `thalmesh-id roster claim`, and returns the SchedulerClaim
+// that command left in the roster folder. The command pulls every hub's roster first, so the hubs must run.
+func (s *Scope) Claim(host, role string) (*thalmeshv1.SignedRecord, error) {
+	return s.newRecord(thalmeshv1.RecordType_RECORD_TYPE_SCHEDULER_CLAIM, "roster", "claim", "--dir", s.rosterDir().Path,
+		"--scope", s.Name, "--root-pub", s.RootPublic, "--admin-key", s.adminKeyPath(), "--host", host, "--scheduler", role,
+		"--nats-seed", s.adminSeedPath(), "--ca", s.CAFile)
+}
+
+// newRecord runs a thalmesh-id command and returns the one record of that type which it added to the roster folder.
+func (s *Scope) newRecord(kind thalmeshv1.RecordType, args ...string) (*thalmeshv1.SignedRecord, error) {
+	before, err := s.Records()
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(recs, func(r *thalmeshv1.SignedRecord) bool {
-		return r.GetType() != thalmeshv1.RecordType_RECORD_TYPE_REVOCATION
-	}), nil
+	if _, err := s.thalmeshID("", args...); err != nil {
+		return nil, err
+	}
+	after, err := s.Records()
+	if err != nil {
+		return nil, err
+	}
+	added := slices.DeleteFunc(after, func(rec *thalmeshv1.SignedRecord) bool {
+		return rec.GetType() != kind || slices.ContainsFunc(before, func(o *thalmeshv1.SignedRecord) bool { return proto.Equal(o, rec) })
+	})
+	if len(added) != 1 {
+		return nil, fmt.Errorf("testbed: thalmesh-id %s left %d new records of type %s, want 1", args[1], len(added), kind)
+	}
+	return added[0], nil
 }
 
 // AdminKeyID is the admin's key id; it names the admin's reply prefix on the hubs.
@@ -180,4 +186,5 @@ func (s *Scope) AdminKeyID() (idkey.KeyID, error) {
 
 func (s *Scope) rootKeyPath() string      { return filepath.Join(s.dir, "root.key") }
 func (s *Scope) adminKeyPath() string     { return filepath.Join(s.dir, "admin.key") }
+func (s *Scope) adminSeedPath() string    { return filepath.Join(s.dir, "admin.nk") }
 func (s *Scope) rosterDir() rosterdir.Dir { return rosterdir.Dir{Path: filepath.Join(s.dir, "roster")} }
