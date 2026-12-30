@@ -24,7 +24,7 @@ public sealed class LocalInDelivery(INatsJSContext local) : ILocalDelivery
                 Subjects.LocalIn(scope, kind),
                 body,
                 NatsRawSerializer<byte[]>.Default,
-                new NatsJSPubOpts { MsgId = senderNode + "." + idHex },
+                new NatsJSPubOpts { MsgId = scope + "." + senderNode + "." + idHex },
                 signerKeyId.Length > 0 ? new NatsHeaders { [SignerKeyIdHeader] = signerKeyId } : null,
                 cancellationToken: ct);
             return ack.Error is null;

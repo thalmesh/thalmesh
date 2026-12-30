@@ -14,7 +14,7 @@ let package = Package(
         // By URL, not by the submodule's path: SwiftPM refuses a local dependency inside a package that an app
         // requires by revision or version. The revision is the submodule's commit; scripts/check-swift-messaging-pin.sh
         // (in the CI changes job) fails when the two differ. Keep this call on one line: the script reads it.
-        .package(url: "https://github.com/thalmesh/thalmesh-messaging.git", revision: "35ddd8d9205a923cc2f0bf8e5d7db7834409e94d"),
+        .package(url: "https://github.com/thalmesh/thalmesh-messaging.git", revision: "970cade5b73e1bf9105e05e605f2f205c0844b19"),
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.44.0"),
         // Held to the minor the transport was verified against (WebSocket, NKEY, JetStream pull). An app that
         // depends on this package can still resolve a patch release; the exact versions are in Package.resolved.

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using Thalmesh.Agent.Crypto;
 using Thalmesh.Agent.Nats;
 using Thalmesh.Agent.Storage;
+using Thalmesh.Identity.Keys;
 using Thalmesh.Identity.Roster;
 using Thalmesh.Messaging.V1;
 using Proto = Thalmesh.Messaging.Local.V1;
@@ -109,6 +110,21 @@ public sealed class RosterViewTests : IDisposable
         bucket.FailPuts = 1;
         await SyncOf(new Hub([scope.Claim("a", "node-b", "dispatcher", 3)])).WatchAsync(CancellationToken.None);
         AssertUnknown();
+    }
+
+    [Fact]
+    public async Task ASignerPastItsLimit_MakesClaimsUnknownUntilTheRootRevokesIt()
+    {
+        SignedRecord[] flood = [.. Enumerable.Range(0, SignerCap.PerType + 1).Select(i => scope.Revocation("b", IdentityPrivateKey.Generate().PublicKey.KeyId, "node-x" + i))];
+        var hub = new Hub([.. scope.Records, .. flood]);
+        await SyncOf(hub).RefreshAsync(CancellationToken.None);
+        AssertUnknown();
+        await SyncOf(hub).RefreshAsync(CancellationToken.None);
+        AssertUnknown();
+
+        await SyncOf(new Hub([scope.Revocation("root", scope.AdminB, string.Empty)])).WatchAsync(CancellationToken.None);
+        await SyncOf(hub).RefreshAsync(CancellationToken.None);
+        Assert.True(View().ClaimsKnown);
     }
 
     private void AssertUnknown()

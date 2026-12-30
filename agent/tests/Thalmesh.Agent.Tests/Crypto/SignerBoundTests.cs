@@ -19,12 +19,13 @@ public sealed class SignerBoundTests : IDisposable
     private readonly FakeTimeProvider clock = new(DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000));
     private readonly RealScope scope;
     private readonly MemoryKvBucket bucket = new("ROSTER");
+    private readonly List<string> warnings = [];
     private readonly RosterCopy copy;
 
     public SignerBoundTests()
     {
         scope = new RealScope(new Dictionary<string, string> { ["node-a"] = "mbx0000000000a", ["node-b"] = "mbx0000000000b" }, clock.GetUtcNow().ToUnixTimeMilliseconds());
-        copy = new RosterCopy(new Dictionary<string, RootKey> { [RealScope.Scope] = scope.Root }, new Dictionary<string, IKvBucket> { [RealScope.Scope] = bucket }, clock);
+        copy = new RosterCopy(new Dictionary<string, RootKey> { [RealScope.Scope] = scope.Root }, new Dictionary<string, IKvBucket> { [RealScope.Scope] = bucket }, clock, warnings.Add);
     }
 
     public void Dispose() => scope.Dispose();
@@ -64,6 +65,7 @@ public sealed class SignerBoundTests : IDisposable
 
         Assert.Equal(SignerCap.PerType - held, stored);
         Assert.Equal(1, copy.SignerCapRefusals);
+        Assert.Contains("admin key " + scope.AdminB, Assert.Single(warnings), StringComparison.Ordinal);
         Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [scope.NodeRecordBy("b", "node-b", 3_000)]));
     }
 
