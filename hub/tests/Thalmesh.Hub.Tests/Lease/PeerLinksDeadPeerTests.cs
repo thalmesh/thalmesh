@@ -161,7 +161,7 @@ public sealed class PeerLinksDeadPeerTests
 
         public List<(string Hub, List<INatsConnection> Conns)> Targets() => targets;
 
-        public Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null) =>
+        public Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null, NatsHeaders? headers = null) =>
             links.RequestAsync(conns, subject, data, ct, TimeSpan.FromSeconds(1));
     }
 }

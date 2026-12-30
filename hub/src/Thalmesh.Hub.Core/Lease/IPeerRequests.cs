@@ -12,5 +12,5 @@ public interface IPeerRequests
     List<(string Hub, List<INatsConnection> Conns)> Targets();
 
     /// <summary>The first answer any of the connections gives, or null when none answers.</summary>
-    Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null);
+    Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null, NatsHeaders? headers = null);
 }
