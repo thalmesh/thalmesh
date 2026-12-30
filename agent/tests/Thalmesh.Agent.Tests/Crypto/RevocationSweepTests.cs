@@ -59,6 +59,28 @@ public sealed class RevocationSweepTests : IDisposable
         Assert.DoesNotContain("node-b", events.LastRevoked);
     }
 
+    // What decides whether filed mail of a missing sender waits or is dropped (contracts 2.5).
+    [Theory]
+    [InlineData("node", true)]
+    [InlineData("admin", false)]
+    [InlineData("conflict", false)]
+    public async Task AMissingNodesKey_IsRevokedOnlyByARevocationOfThatKey(string why, bool revoked)
+    {
+        var extra = why switch
+        {
+            "node" => scope.Revocation("a", scope.IdentityOf("node-b"), "node-b"),
+            "admin" => scope.Revocation("root", scope.AdminA, string.Empty),
+            _ => scope.ClaimFor("node-c", "mbx0000000000b"),
+        };
+        await copy.OfferAsync(RealScope.Scope, [.. scope.Records, extra]);
+        rosters.Reload(RealScope.Scope);
+
+        var roster = rosters.For(RealScope.Scope)!;
+        Assert.Null(roster.Node("node-b"));
+        Assert.Equal(revoked, roster.IsRevoked(scope.IdentityOf("node-b").ToString()));
+        Assert.True(roster.IsRevoked("not a key id"));
+    }
+
     [Fact]
     public async Task ACorrectedReIssue_IsStoredBesideAFirstRevocationThatDoesNotCount()
     {

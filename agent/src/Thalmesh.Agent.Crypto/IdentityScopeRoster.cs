@@ -27,7 +27,7 @@ internal sealed class IdentityScopeRoster(ScopeRoster roster, string self, bool 
     public RosterNode? Node(string id) => roster.TryGetNode(id, out var node) ? ToNode(node) : null;
 
     public bool IsRevoked(string identityKeyId) =>
-        KeyId.TryFromBytes(Convert.FromHexString(identityKeyId), out var key) && roster.IsRevoked(key);
+        !KeyId.TryParse(identityKeyId, out var key) || roster.IsRevoked(key);
 
     public RosterNode? ByMailbox(string mailbox) => roster.Nodes().Where(n => n.Record.Mailbox == mailbox).Select(ToNode).FirstOrDefault();
 

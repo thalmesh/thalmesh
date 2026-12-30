@@ -17,7 +17,8 @@ public interface IScopeRoster
 
     /// <summary>
     /// Whether a counting revocation names the identity key with this id (32 lower-case hex digits). A node can be
-    /// missing from the roster without it: two records conflict, or the admin that signed the node was revoked.
+    /// missing from the roster without it: two records conflict, or the admin that signed the node was revoked. True
+    /// for text that is no key id: no node can come back with it.
     /// </summary>
     bool IsRevoked(string identityKeyId);
 
