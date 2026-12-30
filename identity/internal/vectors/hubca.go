@@ -39,10 +39,19 @@ func HubCAVectors() HubCAFile {
 
 	add("P-256 CA", true, with(func(*caCert) {}))
 	add("P-384 CA", true, with(func(c *caCert) { c.key = p384Key() }))
-	add("RSA CA", true, with(func(c *caCert) { c.key = rsaKey() }))
+	add("RSA CA", true, with(func(c *caCert) { c.key = rsaKey(derNull) }))
+	add("Ed25519 CA", true, with(func(c *caCert) { c.key = ed25519Key(nil, 32) }))
 	add("serial with a needed leading zero", true, with(func(c *caCert) { c.serial = tlv(tagInteger, []byte{0x00, 0x80}) }))
 	add("path length and key usage", true, with(func(c *caCert) {
 		c.extensions = [][]byte{extension(oidBasicConstraints, bcPathLength), extension(oidKeyUsage, keyUsageCertSign)}
+	}))
+	add("the extensions common tools write", true, with(func(c *caCert) {
+		c.extensions = [][]byte{
+			extension(oidBasicConstraints, bcCA), extension(oidKeyUsage, keyUsageCertSign),
+			plainExtension(oidSubjectKeyID, subjectKeyID), plainExtension(oidAuthorityKeyID, authorityKeyID),
+			plainExtension(oidAuthorityInfoAccess, authorityInfoAccess),
+			extension(oidNameConstraints, nameConstraints), plainExtension(oidCertificatePolicies, anyPolicy),
+		}
 	}))
 
 	addKeyCases(add, with)
@@ -58,12 +67,15 @@ type (
 
 func addKeyCases(add addCase, with withCert) {
 	add("explicit curve parameters", false, with(func(c *caCert) { c.key = ecKey(explicitP256(), p256Point()) }))
-	add("unsupported named curve", false, with(func(c *caCert) { c.key = ecKey(oidSecp256k1, p256Point()) }))
+	add("unsupported named curve", false, with(func(c *caCert) { c.key = ecKey(oidSecp256k1, secp256k1Point()) }))
 	add("EC key without parameters", false, with(func(c *caCert) { c.key = ecKey(nil, p256Point()) }))
 	add("compressed EC point", false, with(func(c *caCert) {
 		p := p256Point()
 		c.key = ecKey(oidP256, append([]byte{2 + p[64]&1}, p[1:33]...))
 	}))
+	add("RSA key without the NULL parameters", false, with(func(c *caCert) { c.key = rsaKey(nil) }))
+	add("Ed25519 key with NULL parameters", false, with(func(c *caCert) { c.key = ed25519Key(derNull, 32) }))
+	add("Ed25519 key of 31 bytes", false, with(func(c *caCert) { c.key = ed25519Key(nil, 31) }))
 }
 
 func addEncodingCases(add addCase, with withCert) {
@@ -104,6 +116,10 @@ func addExtensionCases(add addCase, with withCert) {
 	add("CA flag that is not DER", false, extensions(bc(seq(tlv(tagBoolean, []byte{0x01})))))
 	add("critical flag that is not DER", false, extensions(
 		seq(oidBasicConstraints, tlv(tagBoolean, []byte{0x01}), tlv(tagOctetString, bcCA))))
+	add("critical subject key identifier", false, extensions(bc(bcCA), extension(oidSubjectKeyID, subjectKeyID)))
+	add("critical authority key identifier", false, extensions(bc(bcCA), extension(oidAuthorityKeyID, authorityKeyID)))
+	add("critical authority information access", false, extensions(
+		bc(bcCA), extension(oidAuthorityInfoAccess, authorityInfoAccess)))
 	add("path length with a needless leading zero", false, extensions(
 		bc(seq(derTrue, tlv(tagInteger, []byte{0x00, 0x00})))))
 	add("negative path length", false, extensions(bc(seq(derTrue, tlv(tagInteger, []byte{0xff})))))

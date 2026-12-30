@@ -3,9 +3,11 @@ package vectors
 import (
 	"bytes"
 	"crypto/ecdh"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/sha256"
 	"crypto/sha512"
+	"encoding/hex"
 	"math/big"
 )
 
@@ -35,6 +37,15 @@ var (
 	oidECDSAWithSHA256  = []byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02}
 	oidECDSAWithSHA384  = []byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03}
 	oidRSA              = []byte{0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01}
+	oidEd25519          = []byte{0x06, 0x03, 0x2b, 0x65, 0x70}
+
+	oidSubjectKeyID        = []byte{0x06, 0x03, 0x55, 0x1d, 0x0e}
+	oidNameConstraints     = []byte{0x06, 0x03, 0x55, 0x1d, 0x1e}
+	oidCertificatePolicies = []byte{0x06, 0x03, 0x55, 0x1d, 0x20}
+	oidAnyPolicy           = []byte{0x06, 0x04, 0x55, 0x1d, 0x20, 0x00}
+	oidAuthorityKeyID      = []byte{0x06, 0x03, 0x55, 0x1d, 0x23}
+	oidAuthorityInfoAccess = []byte{0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01}
+	oidOCSP                = []byte{0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01}
 )
 
 // Extension values and their parts.
@@ -44,6 +55,13 @@ var (
 	bcNoCA           = seq()
 	bcPathLength     = seq(derTrue, tlv(tagInteger, []byte{0x00}))
 	keyUsageCertSign = tlv(tagBitString, []byte{0x01, 0x06})
+	derNull          = []byte{0x05, 0x00}
+
+	subjectKeyID        = tlv(tagOctetString, make([]byte, 20))
+	authorityKeyID      = seq(tlv(0x80, make([]byte, 20)))
+	authorityInfoAccess = seq(seq(oidOCSP, tlv(0x86, []byte("http://ocsp.invalid"))))
+	nameConstraints     = seq(tlv(0xa0, seq(tlv(0x82, []byte("example.net")))))
+	anyPolicy           = seq(seq(oidAnyPolicy))
 )
 
 // caCert is a certificate as its DER parts, so a case can break one of them.
@@ -97,9 +115,31 @@ func name(value []byte) []byte { return seq(tlv(tagSet, seq(oidCommonName, value
 // extension is a critical extension.
 func extension(oid, value []byte) []byte { return seq(oid, derTrue, tlv(tagOctetString, value)) }
 
+// plainExtension is an extension that is not critical.
+func plainExtension(oid, value []byte) []byte { return seq(oid, tlv(tagOctetString, value)) }
+
 func ecKey(params, point []byte) []byte { return seq(seq(oidECPublicKey, params), bitString(point)) }
 
 func p256Point() []byte { return point(ecdh.P256(), scalar("hub ca")) }
+
+// secp256k1Point is that curve's base point.
+func secp256k1Point() []byte {
+	return unhex("0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798" +
+		"483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
+}
+
+func ed25519Key(params []byte, size int) []byte {
+	public := ed25519.NewKeyFromSeed(scalar("hub ca")).Public().(ed25519.PublicKey)
+	return seq(seq(oidEd25519, params), bitString(public[:size]))
+}
+
+func unhex(s string) []byte {
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
 
 func p384Key() []byte {
 	s := sha512.Sum384([]byte("thalmesh identity vector key hub ca"))
@@ -116,7 +156,7 @@ func point(curve ecdh.Curve, scalar []byte) []byte {
 
 // rsaKey is a 2048-bit RSA key whose modulus is only a number of that size:
 // the readers look at the encoding, not at the factors.
-func rsaKey() []byte {
+func rsaKey(params []byte) []byte {
 	modulus := []byte{0x00}
 	for i := range byte(8) {
 		h := sha256.Sum256([]byte{'r', 's', 'a', i})
@@ -125,7 +165,7 @@ func rsaKey() []byte {
 	modulus[1] |= 0x80
 	modulus[256] |= 0x01
 	key := seq(tlv(tagInteger, modulus), tlv(tagInteger, []byte{0x01, 0x00, 0x01}))
-	return seq(seq(oidRSA, []byte{0x05, 0x00}), bitString(key))
+	return seq(seq(oidRSA, params), bitString(key))
 }
 
 // explicitP256 is the curve P-256 written out as ECParameters.

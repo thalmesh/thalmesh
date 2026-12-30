@@ -7,7 +7,7 @@ namespace Thalmesh.Identity.Pairing;
 /// <summary>
 /// Whether a DER certificate counts as a hub CA. Go's x509.ParseCertificate and the Swift reader refuse much that .NET
 /// loads, and a device must not refuse what the approver signed, so their rules are checked here. The shared cases are
-/// in identity/testdata/hubca.
+/// in identity/testdata/hubca; what only Go checks is listed in identity/SPEC.md, section 7.
 /// </summary>
 internal static class HubCaCertificate
 {
@@ -16,7 +16,14 @@ internal static class HubCaCertificate
 
     private const string EcPublicKey = "1.2.840.10045.2.1";
 
+    private const string Rsa = "1.2.840.113549.1.1.1";
+
+    private const string Ed25519 = "1.3.101.112";
+
     private const string BasicConstraints = "2.5.29.19";
+
+    // Subject and authority key identifier and authority information access: RFC 5280 forbids them to be critical.
+    private static readonly string[] neverCritical = ["2.5.29.14", "2.5.29.35", "1.3.6.1.5.5.7.1.1"];
 
     /// <summary>
     /// True for a version 3 certificate in strict DER with nothing after it, no extension twice, basicConstraints with
@@ -36,6 +43,7 @@ internal static class HubCaCertificate
             var oids = cert.Extensions.Select(e => e.Oid?.Value).ToList();
             return cert.Version == 3
                 && oids.Distinct().Count() == oids.Count
+                && !cert.Extensions.Any(e => e.Critical && neverCritical.Contains(e.Oid?.Value))
                 && cert.Extensions.Any(e => e.Oid?.Value == BasicConstraints && SaysCa(e.RawData));
         }
         catch (Exception e) when (e is CryptographicException or AsnContentException)
@@ -102,15 +110,29 @@ internal static class HubCaCertificate
         return KeyOk(tbs.ReadSequence());
     }
 
-    // An EC key names its curve, one Go knows, and has an uncompressed point of that curve's size.
+    // An RSA key has NULL parameters, an Ed25519 key none and 32 bytes.
     private static bool KeyOk(AsnReader keyInfo)
     {
         var algorithm = keyInfo.ReadSequence();
-        if (algorithm.ReadObjectIdentifier() != EcPublicKey)
+        var oid = algorithm.ReadObjectIdentifier();
+        var key = keyInfo.ReadBitString(out var unusedBits);
+        switch (oid)
         {
-            return true;
+            case EcPublicKey:
+                return unusedBits == 0 && EcKeyOk(algorithm, key);
+            case Rsa:
+                algorithm.ReadNull();
+                return true;
+            case Ed25519:
+                return !algorithm.HasData && key.Length == 32;
+            default:
+                return true;
         }
+    }
 
+    // An EC key names its curve, one Go knows, and has an uncompressed point of that curve's size.
+    private static bool EcKeyOk(AsnReader algorithm, byte[] point)
+    {
         var pointSize = algorithm.ReadObjectIdentifier() switch
         {
             "1.3.132.0.33" => 57, // P-224
@@ -119,8 +141,7 @@ internal static class HubCaCertificate
             "1.3.132.0.35" => 133, // P-521
             _ => 0,
         };
-        var point = keyInfo.ReadBitString(out var unusedBits);
-        return pointSize > 0 && unusedBits == 0 && point.Length == pointSize && point[0] == 0x04;
+        return pointSize > 0 && point.Length == pointSize && point[0] == 0x04;
     }
 
     private static bool SaysCa(byte[] value)

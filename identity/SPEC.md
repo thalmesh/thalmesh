@@ -367,12 +367,19 @@ produces. All byte strings are lowercase hex.
   another admin; changed after signing; no or only some hub records; node
   record for another key) with the verdict and, for the good one, the hubs.
 - `hubca/hubca.json`: certificates for the hub CA check of pairing step 6 and
-  whether each is accepted. Accepted is a version 3 certificate in strict DER
+  whether each is accepted. All readers want a version 3 certificate in strict DER
   (shortest lengths and integers, single-byte tags, nothing after it), with a
   serial that is not negative, the same signature algorithm inside and
-  outside, no extension twice and basicConstraints with cA TRUE. An EC key is
-  an uncompressed point on a named curve: P-224, P-256, P-384 or P-521;
-  parameters written out are refused. The signatures are fillers.
+  outside, no extension twice, no critical key identifier or authority
+  information access, and basicConstraints with cA TRUE. An EC key is an
+  uncompressed point on a named curve (P-224, P-256, P-384 or P-521; never
+  parameters written out), an RSA key has NULL parameters, an Ed25519 key
+  none. The signatures are fillers.
+  Accepted risk: Go's parser also refuses an EC point off its curve and some
+  contents of names, dates and other extensions (a name constraint with a
+  trailing dot, a policy listed twice, `@` or `_` in a PrintableString, an
+  OID part of 2^31 or more). C# and Swift do not check these, so they can
+  sign or accept such a CA, and a Go device then refuses the bundle.
 - `seal/seal.json`: seal cases for every bucket and the unreachable gaps
   (inputs, randoms, the body signature, the header AAD and the exact
   envelope bytes); refusals (sender rules, too large, the 64K varint hole);
