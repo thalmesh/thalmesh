@@ -28,9 +28,8 @@ func (p *planner) keepRevocation(flag, id string, rv *thalmeshv1.RevocationRecor
 }
 
 // checkKeptRevocations refuses a kept revocation that would not count by
-// itself, for instance because its mailbox is not the one of the revoked
-// node (V4): the operator would believe the key is out, and the record could
-// begin to count later, when the node's record is gone.
+// itself, for instance because its mailbox is malformed (V4): the operator
+// would believe the key is out.
 func (p *planner) checkKeptRevocations(plan []write) error {
 	for _, kept := range p.keptRevs {
 		key, err := idkey.ParseKeyID(contentName(kept.id))
@@ -50,7 +49,7 @@ func (p *planner) checkKeptRevocations(plan []write) error {
 			}
 		}
 		if !evaluate(p.root, snap, writes, p.now).IsRevoked(key) {
-			return fmt.Errorf("--%s %s: this revocation would not count (its node id, NATS user or mailbox do not match the node record of that key here). If this run is offline, run it with the hubs first: a record may be missing here. Otherwise drop it, and revoke the key anew if it is to stay out", kept.flag, kept.id)
+			return fmt.Errorf("--%s %s: this revocation would not count (see SPEC 2.1, V1 to V4; for instance a malformed node id, NATS user or mailbox). Drop it, and revoke the key anew if it is to stay out", kept.flag, kept.id)
 		}
 	}
 	return nil

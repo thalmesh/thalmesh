@@ -85,8 +85,8 @@ public enum ApproverRecords {
         return try RosterRecord.sign(signer: admin, type: .node, message: record)
     }
 
-    /// Revokes the identity key of a node being re-enrolled, with its NATS
-    /// user and mailbox, so hubs drop them.
+    /// Revokes the identity key of a node being re-enrolled, and names its
+    /// NATS user and mailbox, for the check of new devices.
     public static func reEnrolRevocation(admin: any IdentitySigner, old: NodeView, atUnixMs: Int64) throws -> TMSignedRecord {
         let record = TMRevocationRecord.with {
             $0.scope = old.record.scope

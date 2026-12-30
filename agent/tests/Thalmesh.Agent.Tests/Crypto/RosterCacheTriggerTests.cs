@@ -10,8 +10,8 @@ using Thalmesh.Messaging.V1;
 namespace Thalmesh.Agent.Tests.Crypto;
 
 /// <summary>
-/// The cached state of the roster copy (contracts 3.3) agrees with a copy built fresh from the same records: every
-/// record that can change whether a root revocation counts re-checks it, the signer-cap place of a failed put comes
+/// The cached state of the roster copy (contracts 3.3) agrees with a copy built fresh from the same records: a
+/// stored root revocation counts from then on, the signer-cap place of a failed put comes
 /// back, and the state is rebuilt after a prune.
 /// </summary>
 [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
@@ -24,46 +24,38 @@ public sealed class RosterCacheTriggerTests : IDisposable
 
     public void Dispose() => scope.Dispose();
 
-    // V4 reads the NodeRecords of every admin whose root-signed record is well formed. Admin b's first record is not (a
-    // malformed nats_user, A2), so its NodeRecord for node-d is stored but does not stand against a root revocation
-    // naming another node; the root's corrected record for b makes it stand, and the revocation stops counting.
+    // Only the root's revocations decide which keys are root-revoked, so the cached set agrees with a fresh one after a
+    // NodeRecord of the key and a new AdminRecord of that record's signer.
     [Fact]
-    public async Task AnAdminRecord_ReChecksRootRevocations()
-    {
-        var copy = NewCopy();
-        await copy.OfferAsync(RealScope.Scope, [.. scope.Records.Where(r => !IsAdminB(r)), scope.AdminReissue("b", "not-an-nkey", 5_000)]);
-        var claim = NodeRecord.Parser.ParseFrom(scope.ClaimWithKey("node-d", MailboxId.New(), Now - 1000, out var identity).Record);
-        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [RosterRecords.Sign(scope.AdminBKey, RecordType.Node, claim)]));
-        await copy.OfferAsync(RealScope.Scope, [scope.Revocation("root", identity.PublicKey.KeyId, "node-c")]);
-        Assert.Contains(identity.PublicKey.KeyId, RootRevoked(copy));
-        var epoch = EpochRotation.Record(identity, RealScope.Scope, "node-d", EpochKeyPair.Generate(Now));
-        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [epoch]));
-
-        await copy.OfferAsync(RealScope.Scope, [scope.AdminReissue("b", Thalmesh.Agent.Tests.Node.TestNodeSettings.NewUser().Public, 6_000)]);
-
-        var fresh = NewCopy();
-        await fresh.OfferAsync(RealScope.Scope, copy.Records(RealScope.Scope));
-        Assert.Empty(RootRevoked(fresh));
-        Assert.Equal(RootRevoked(fresh), RootRevoked(copy));
-        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [epoch]));
-        Assert.Equal(Fresh(copy), Keys(copy));
-    }
-
-    // A root revocation of a key no NodeRecord carries counts; once a NodeRecord for another node carries that key,
-    // V4 refuses it, and the key may sign again.
-    [Fact]
-    public async Task ANodeRecordCarryingATargetedKey_ReChecksRootRevocations()
+    public async Task ARootRevocation_IsReadFromTheRootsRevocationsAlone()
     {
         var copy = NewCopy();
         await copy.OfferAsync(RealScope.Scope, scope.Records);
         var claim = scope.ClaimWithKey("node-d", MailboxId.New(), Now - 1000, out var identity);
         await copy.OfferAsync(RealScope.Scope, [scope.Revocation("root", identity.PublicKey.KeyId, "node-c")]);
+        Assert.Contains(identity.PublicKey.KeyId, RootRevoked(copy));
 
         Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [claim]));
+        await copy.OfferAsync(RealScope.Scope, [scope.AdminReissue("a", Thalmesh.Agent.Tests.Node.TestNodeSettings.NewUser().Public, 6_000)]);
 
         var epoch = EpochRotation.Record(identity, RealScope.Scope, "node-d", EpochKeyPair.Generate(Now));
-        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [epoch]));
+        Assert.Equal(0, await copy.OfferAsync(RealScope.Scope, [epoch]));
+        Assert.Contains(identity.PublicKey.KeyId, RootRevoked(copy));
         Assert.Equal(Fresh(copy), Keys(copy));
+    }
+
+    // Stored but malformed (V4): it revokes nothing, in the copy as in evaluation.
+    [Fact]
+    public async Task ARootRevocationWithAMalformedMailbox_RevokesNothing()
+    {
+        var copy = NewCopy();
+        await copy.OfferAsync(RealScope.Scope, scope.Records);
+        var revocation = RevocationRecord.Parser.ParseFrom(scope.Revocation("root", scope.IdentityOf("node-b"), "node-b").Record);
+        revocation.Mailbox = "Not-A-Mailbox";
+        await copy.OfferAsync(RealScope.Scope, [RosterRecords.Sign(scope.RootKey, RecordType.Revocation, revocation)]);
+
+        Assert.Empty(RootRevoked(copy));
+        Assert.Equal(1, EpochsOf(copy, "node-b"));
     }
 
     [Fact]
@@ -93,27 +85,6 @@ public sealed class RosterCacheTriggerTests : IDisposable
 
         Assert.Equal(RosterRecordKey.EpochsKept, copy.Records(RealScope.Scope).Count(r => r.Type == RecordType.EpochKey && EpochKeyRecord.Parser.ParseFrom(r.Record).NodeId == "node-b"));
         Assert.False(copy.CachedState(RealScope.Scope)!.Crowded);
-    }
-
-    // A NodeRecord whose key_id field (not its identity key) is the target: V4 reads the field, so it alone must
-    // trigger the re-check.
-    [Fact]
-    public async Task ANodeRecordWhoseKeyIdFieldIsATarget_ReChecksRootRevocations()
-    {
-        var copy = NewCopy();
-        await copy.OfferAsync(RealScope.Scope, scope.Records);
-        var target = IdentityPrivateKey.Generate().PublicKey.KeyId;
-        await copy.OfferAsync(RealScope.Scope, [scope.Revocation("root", target, "node-c")]);
-        Assert.Contains(target, copy.CachedState(RealScope.Scope)!.Named.RootRevoked);
-
-        var claim = NodeRecord.Parser.ParseFrom(scope.ClaimWithKey("node-d", MailboxId.New(), Now - 1000, out _).Record);
-        claim.KeyId = Google.Protobuf.ByteString.CopyFrom(target.Span);
-        Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, [RosterRecords.Sign(scope.AdminBKey, RecordType.Node, claim)]));
-
-        var fresh = NewCopy();
-        await fresh.OfferAsync(RealScope.Scope, copy.Records(RealScope.Scope));
-        Assert.DoesNotContain(target, fresh.CachedState(RealScope.Scope)!.Named.RootRevoked);
-        Assert.Equal(fresh.CachedState(RealScope.Scope)!.Named.RootRevoked.Order(), copy.CachedState(RealScope.Scope)!.Named.RootRevoked.Order());
     }
 
     [Fact]
@@ -162,9 +133,6 @@ public sealed class RosterCacheTriggerTests : IDisposable
 
         Assert.Equal(1, await copy.OfferAsync(RealScope.Scope, Revocations(1)));
     }
-
-    private bool IsAdminB(SignedRecord record) =>
-        record.Type == RecordType.Admin && AdminRecord.Parser.ParseFrom(record.Record).KeyId.Span.SequenceEqual(scope.AdminB.Span);
 
     private static HashSet<KeyId> RootRevoked(RosterCopy copy) => copy.CachedState(RealScope.Scope)!.Named.RootRevoked;
 

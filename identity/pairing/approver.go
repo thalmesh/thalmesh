@@ -169,7 +169,7 @@ func claimTaken(r *roster.Roster, q *thalmeshv1.JoinRequest, id idkey.KeyID) boo
 }
 
 // ReEnrolRevocation revokes the identity key of a node being re-enrolled,
-// with its NATS user and mailbox, so hubs drop them.
+// and names its NATS user and mailbox, for the check of new devices.
 func ReEnrolRevocation(admin idkey.Signer, old roster.NodeView, atUnixMs int64) (*thalmeshv1.SignedRecord, error) {
 	return roster.Sign(admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, &thalmeshv1.RevocationRecord{
 		Scope: old.Record.GetScope(), KeyId: old.KeyID[:], NodeId: old.Record.GetNodeId(),

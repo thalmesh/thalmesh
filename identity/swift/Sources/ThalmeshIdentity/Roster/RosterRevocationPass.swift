@@ -9,9 +9,9 @@ struct CheckedRevocation {
     let admin: KeyID?
 
     /// Picks deterministically among valid revocations of one key, so every
-    /// reader shows the same NATS user and mailbox: a root-signed one first,
-    /// then the one with more of node_id, nats_user and mailbox set, then the
-    /// smaller record bytes.
+    /// reader shows the same one: a root-signed one first, then the one with
+    /// more of node_id, nats_user and mailbox set, then the smaller record
+    /// bytes.
     func better(than other: CheckedRevocation) -> Bool {
         if (admin == nil) != (other.admin == nil) {
             return admin == nil
@@ -71,9 +71,7 @@ extension RosterLoader {
     }
 
     /// V1-V4 on one record: signed by the root or by a root-signed admin
-    /// (V1), a 16-byte key id (V2) that is not the root's (V3), and NATS user
-    /// and mailbox fields that match their token patterns and the revoked
-    /// key's node record where one is present (V4).
+    /// (V1), and what it says is well formed (V2-V4).
     private mutating func checkRevocation(
         _ p: Parsed<TMRevocationRecord>,
         _ candidates: [KeyID: Roster.AdminKey]
@@ -86,52 +84,36 @@ extension RosterLoader {
             }
             admin = p.signer
         }
-        guard let id = KeyID(bytes: p.msg.keyID) else {
-            reject(p, "V2", "key_id is not 16 bytes")
+        switch revokedKey(p.msg) {
+        case let .success(id):
+            return CheckedRevocation(parsed: p, target: id, admin: admin)
+        case let .failure(broken):
+            reject(p, broken.rule, broken.reason)
             return nil
+        }
+    }
+
+    /// V2-V4: a 16-byte key id (V2) that is not the root's (V3), and a node
+    /// id, a NATS user and a mailbox that are empty or match their token
+    /// patterns (V4).
+    /// The revoked key, or the rule the record breaks. It reads the record
+    /// alone: no other record decides whether a revocation is well formed.
+    func revokedKey(_ rv: TMRevocationRecord) -> Result<KeyID, BrokenRevocation> {
+        guard let id = KeyID(bytes: rv.keyID) else {
+            return .failure(BrokenRevocation(rule: "V2", reason: "key_id is not 16 bytes"))
         }
         guard id != root.publicKey.keyID else {
-            reject(p, "V3", "the scope root cannot be revoked")
-            return nil
+            return .failure(BrokenRevocation(rule: "V3", reason: "the scope root cannot be revoked"))
         }
-        guard revocationFieldsOK(p.msg, id, fieldAdmins) else {
-            reject(p, "V4", "nats_user, mailbox or node_id do not match the revoked node")
-            return nil
+        guard rv.nodeID.isEmpty || RosterFields.isNodeID(rv.nodeID) else {
+            return .failure(BrokenRevocation(rule: "V4", reason: "node_id is malformed"))
         }
-        return CheckedRevocation(parsed: p, target: id, admin: admin)
-    }
-
-    /// V4: non-empty nats_user and mailbox match their token patterns, and
-    /// when a node record signed by a root-signed admin carries the revoked
-    /// key, node_id, nats_user and mailbox equal one such record's (empty
-    /// fields are allowed: they name nothing).
-    func revocationFieldsOK(
-        _ rv: TMRevocationRecord,
-        _ id: KeyID,
-        _ admins: [KeyID: Roster.AdminKey]
-    ) -> Bool {
-        if !rv.natsUser.isEmpty && !RosterFields.isNATSUser(rv.natsUser)
-            || !rv.mailbox.isEmpty && !RosterFields.isMailbox(rv.mailbox) {
-            return false
+        guard rv.natsUser.isEmpty || RosterFields.isNATSUser(rv.natsUser) else {
+            return .failure(BrokenRevocation(rule: "V4", reason: "nats_user is malformed"))
         }
-        var seen = false
-        var matched = false
-        for p in nodeRecords {
-            guard KeyID(bytes: p.msg.keyID) == id,
-                  let signer = admins[p.signer], RosterRecord.verified(p.sr, by: signer.publicKey)
-            else {
-                continue
-            }
-            seen = true
-            matched = matched
-                || sameOrEmpty(rv.nodeID, p.msg.nodeID)
-                && sameOrEmpty(rv.natsUser, p.msg.natsUser)
-                && sameOrEmpty(rv.mailbox, p.msg.mailbox)
+        guard rv.mailbox.isEmpty || RosterFields.isMailbox(rv.mailbox) else {
+            return .failure(BrokenRevocation(rule: "V4", reason: "mailbox is malformed"))
         }
-        return !seen || matched
-    }
-
-    private func sameOrEmpty(_ field: String, _ want: String) -> Bool {
-        field.isEmpty || field == want
+        return .success(id)
     }
 }

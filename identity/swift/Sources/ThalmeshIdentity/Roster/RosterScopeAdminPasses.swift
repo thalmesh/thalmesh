@@ -102,7 +102,7 @@ extension RosterLoader {
     private mutating func uniqueAdminUsers(
         _ best: [KeyID: (parsed: Parsed<TMAdminRecord>, key: IdentityPublicKey)]
     ) -> [KeyID: Roster.AdminKey] {
-        let rootRevoked = rootRevokedKeys(best)
+        let rootRevoked = rootRevokedKeys()
         var count: [String: Int] = [:]
         for (id, entry) in best where !entry.parsed.msg.natsUser.isEmpty && !rootRevoked.contains(id) {
             count[entry.parsed.msg.natsUser, default: 0] += 1
@@ -120,25 +120,13 @@ extension RosterLoader {
     }
 
     /// Key ids of counting root revocations (contracts 1.4): signed by the
-    /// root and passing V2-V4 (a 16-byte key id that is not the root's,
-    /// fields matching their patterns and the revoked node's record). V4
-    /// compares against node records signed by the admins in `best`.
-    private mutating func rootRevokedKeys(
-        _ best: [KeyID: (parsed: Parsed<TMAdminRecord>, key: IdentityPublicKey)]
-    ) -> Set<KeyID> {
-        var admins: [KeyID: Roster.AdminKey] = [:]
-        for (id, entry) in best {
-            admins[id] = Roster.AdminKey(record: entry.parsed.msg, recordIndex: entry.parsed.index, publicKey: entry.key)
-        }
-        fieldAdmins = admins
+    /// root and well formed (V2-V4).
+    private func rootRevokedKeys() -> Set<KeyID> {
         var out = Set<KeyID>()
         for r in revocations where RosterRecord.verified(r.sr, by: root.publicKey) {
-            guard let id = KeyID(bytes: r.msg.keyID), id != root.publicKey.keyID,
-                  revocationFieldsOK(r.msg, id, admins)
-            else {
-                continue
+            if case let .success(id) = revokedKey(r.msg) {
+                out.insert(id)
             }
-            out.insert(id)
         }
         return out
     }

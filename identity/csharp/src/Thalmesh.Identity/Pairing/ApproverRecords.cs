@@ -176,7 +176,7 @@ public static class ApproverRecords
         return held.Contains(request.Mailbox) || held.Contains(request.NodeId);
     }
 
-    /// <summary>Revokes the identity key of a node being re-enrolled, with its NATS user and mailbox, so hubs drop them.</summary>
+    /// <summary>Revokes the identity key of a node being re-enrolled, and names its NATS user and mailbox, for the check of new devices.</summary>
     public static SignedRecord ReEnrolRevocation(IIdentitySigner admin, NodeView old, long atUnixMs)
     {
         return RosterRecords.Sign(admin, RecordType.Revocation, new RevocationRecord

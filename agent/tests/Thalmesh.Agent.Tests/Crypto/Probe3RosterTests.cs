@@ -45,9 +45,9 @@ public sealed class Probe3RosterTests : IDisposable
         Assert.True(stored <= SignerCap.PerType, "admin-signed ScopeRecords stored: " + stored);
     }
 
-    // P6: a counted revocation names node-b's node_id for a key no NodeRecord carries (V4 passes: unseen key; same
-    // shape as the revocation of an old key at re-enrolment). node-b then leaves by a conflicting claim only. Its
-    // current identity key is not revoked, yet the sweep drops its mail.
+    // P6: a counted revocation names node-b's node_id for a key no NodeRecord carries (the shape of
+    // the revocation of an old key at re-enrolment). node-b then leaves by a conflicting claim only. Its current
+    // identity key is not revoked, so the sweep must keep its mail.
     [Fact]
     public async Task P6_SweepDropsMailOfANodeWhoseCurrentKeyIsNotRevoked()
     {
@@ -68,20 +68,21 @@ public sealed class Probe3RosterTests : IDisposable
         Assert.DoesNotContain("removed node-b", events.Lines);
     }
 
-    // P7: a root-signed revocation that evaluation does not count (V4: node_id does not match the key's NodeRecord)
-    // still lands in NamedKeys.RootRevoked: node-b stays valid in evaluation, but its epoch records are purged and
-    // its future ones refused, so nothing can be wrapped to it from this copy.
+    // P7: a root-signed revocation of node-b's key that names node-a. The copy and evaluation agree on whom it hits:
+    // node-b loses its epoch records, node-a keeps its own.
     [Fact]
-    public async Task P7_UncountedRootRevocation_PurgesAValidNodesEpochKeys()
+    public async Task P7_ARootRevocationThatNamesAnotherNode_HitsOnlyItsOwnKey()
     {
         await copy.OfferAsync(RealScope.Scope, scope.Records);
         await copy.OfferAsync(RealScope.Scope, [scope.Revocation("root", scope.IdentityOf("node-b"), "node-a")]);
         var rosters = new IdentityRosters([new RosterScope(scope.Root, "node-a")], copy, clock);
         rosters.Reload(RealScope.Scope);
         var roster = rosters.Verified(RealScope.Scope)!;
-        Assert.False(roster.IsRevoked(scope.IdentityOf("node-b")));
-        Assert.True(roster.TryGetNode("node-b", out _));
-        Assert.True(roster.TryGetCurrentEpochKey("node-b", out _), "valid node-b lost its epoch key to an uncounted root revocation");
+        Assert.True(roster.IsRevoked(scope.IdentityOf("node-b")));
+        Assert.False(roster.TryGetNode("node-b", out _));
+        Assert.True(roster.TryGetNode("node-a", out _));
+        Assert.True(roster.TryGetCurrentEpochKey("node-a", out _));
+        Assert.DoesNotContain(copy.Records(RealScope.Scope), r => r.Type == RecordType.EpochKey && EpochKeyRecord.Parser.ParseFrom(r.Record).NodeId == "node-b");
     }
 
     private sealed class FakeHub(IReadOnlyList<SignedRecord> records) : IHubRoster

@@ -55,9 +55,6 @@ public sealed class RosterState
     /// <summary>Every stored EpochKeyRecord.</summary>
     public List<(EpochKeyRecord Record, SignedRecord Signed)> EpochRecords { get; } = [];
 
-    /// <summary>Every stored RevocationRecord.</summary>
-    public List<(RevocationRecord Record, SignedRecord Signed)> RevocationRecords { get; } = [];
-
     /// <summary>The stored NodeRecords that carry an identity key (hex key id), conflicts included.</summary>
     public IReadOnlyList<NodeRecord> NodeRecordsWithKey(string keyIdHex) => index.Carriers(keyIdHex);
 
@@ -139,7 +136,6 @@ public sealed class RosterState
 
         c.ConflictNodes.AddRange(ConflictNodes);
         c.EpochRecords.AddRange(EpochRecords);
-        c.RevocationRecords.AddRange(RevocationRecords);
         c.index = index.Clone();
         c.verified = [.. verified];
         return c;
@@ -165,8 +161,8 @@ public sealed class RosterState
     public RosterState Freeze() => this;
 
     /// <summary>
-    /// True when a root revocation whose fields match the NodeRecords carrying the key names it (permanent: nothing
-    /// that key signs can count again, so the store refuses its records).
+    /// True when a counting root revocation names the key (permanent: nothing that key signs can count again, so the
+    /// store refuses its records). The library decides it, from the root's revocations alone.
     /// </summary>
     public bool RootRevoked(string keyIdHex)
     {
@@ -198,9 +194,6 @@ public sealed class RosterState
 
     /// <summary>Every valid node, by node id.</summary>
     public IEnumerable<NodeRecord> ValidNodes() => Roster.Nodes().Select(n => n.Record);
-
-    /// <summary>The revocations that count (V1-V4), one per revoked key.</summary>
-    public IEnumerable<RevocationRecord> CountedRevocations() => Roster.Revocations();
 
     /// <summary>A valid node's current epoch key (E1-E3), or null.</summary>
     public RosterEpochKey? CurrentEpoch(string nodeId) => Roster.TryGetCurrentEpochKey(nodeId, out var k) ? k : null;
@@ -278,8 +271,7 @@ public sealed class RosterState
                 EpochRecords.Add((EpochKeyRecord.Parser.ParseFrom(s.Record), s));
                 break;
             case RecordType.Revocation:
-                RevocationRecords.Add((RevocationRecord.Parser.ParseFrom(s.Record), s));
-                index.AddRevocation(s);
+                index.AddRevocation(s); // evaluated from the verified records only
                 break;
             case RecordType.SchedulerClaim:
                 index.AddClaim(s); // evaluated from the verified records only
@@ -287,8 +279,11 @@ public sealed class RosterState
         }
     }
 
-    private HashSet<string> ByRoot() => RevocationRecords
-        .Where(r => Hex(r.Signed.Signature.KeyId) == rootKeyId && index.FieldsMatch(r.Record))
-        .Select(r => Hex(r.Record.KeyId))
+    private HashSet<string> ByRoot() => RosterLoader.Load(
+            new RootKey(scopeId, IdentityPublicKey.Parse(rootPublicKey)),
+            verified.Where(v => v.Stored.Type == RecordType.Revocation && Hex(v.Stored.Signature.KeyId) == rootKeyId).Select(v => v.Verified),
+            nowUnixMs: 0) // no rule for revocations reads the time
+        .Roster.Revocations()
+        .Select(r => Hex(r.KeyId))
         .ToHashSet(StringComparer.Ordinal);
 }

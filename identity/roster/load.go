@@ -45,8 +45,6 @@ type loader struct {
 	byType    map[thalmeshv1.RecordType][]parsed
 	r         *Roster
 	revokedBy map[idkey.KeyID]revocation
-	// fieldAdmins: the admins V4 matches node records against.
-	fieldAdmins map[idkey.KeyID]adminKey
 }
 
 func (l *loader) reject(p parsed, rule, format string, args ...any) {

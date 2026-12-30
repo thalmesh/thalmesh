@@ -163,9 +163,11 @@ func (r *Roster) IsAdmin(keyID idkey.KeyID) bool {
 // IsRevoked reports whether keyID has a valid revocation.
 func (r *Roster) IsRevoked(keyID idkey.KeyID) bool { return r.revoked[keyID] != nil }
 
-// Revocations returns the valid revocation records, ordered by key id. The
-// hub step uses their nats_user and mailbox to drop users, consumers and
-// mail (contracts 1.8).
+// Revocations returns the valid revocation records, ordered by key id. Their
+// node_id, nats_user and mailbox are what the signer says and are checked
+// against nothing: show them, or refuse a new device that asks for the same
+// NATS user or mailbox, but never drop a user or mail because of them
+// (contracts 1.4).
 func (r *Roster) Revocations() []*thalmeshv1.RevocationRecord {
 	ids := make([]idkey.KeyID, 0, len(r.revoked))
 	for id := range r.revoked {

@@ -275,7 +275,7 @@ func TestRevocationFieldsAndRoot(t *testing.T) {
 	i := f.add(f.admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, &thalmeshv1.RevocationRecord{Scope: tScope, KeyId: rootID[:]})
 	bid := f.b.PublicKey().KeyID()
 	j := f.add(f.admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, &thalmeshv1.RevocationRecord{
-		Scope: tScope, KeyId: bid[:], NodeId: "node-b", Mailbox: "mailboxaaaaaaaaaaaaa"}) // node-a's mailbox
+		Scope: tScope, KeyId: bid[:], NodeId: "node-b", Mailbox: "Not-A-Mailbox"})
 	k := f.add(f.admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, &thalmeshv1.RevocationRecord{
 		Scope: tScope, KeyId: bid[:], NatsUser: "*"})
 	r, rules := f.load()

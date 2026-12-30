@@ -94,6 +94,9 @@ internal sealed class RealScope : IDisposable
     /// <summary>The second admin's key (to sign records as that admin in tests).</summary>
     public IdentityPrivateKey AdminBKey => adminB;
 
+    /// <summary>The scope's root key.</summary>
+    public IdentityPrivateKey RootKey => root;
+
     /// <summary>The second admin's key id.</summary>
     public KeyId AdminB => adminB.PublicKey.KeyId;
 

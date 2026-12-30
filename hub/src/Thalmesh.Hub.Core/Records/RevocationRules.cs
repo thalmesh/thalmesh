@@ -6,8 +6,8 @@ namespace Thalmesh.Hub.Records;
 /// <summary>
 /// The put checks of a RevocationRecord, on the record alone (contract 3.3): scope, a 16-byte key id that is not the
 /// root's, token patterns of node_id, mailbox and nats_user, and a signature by the root or a stored admin key. Whether
-/// it counts (V1) and whether its fields match the revoked key's NodeRecord (V4) is decided at evaluation. Stored per
-/// revoked key and signer, so no revocation ever supersedes another.
+/// it counts (V1) is decided at evaluation; no stored record is compared with what its fields name. Stored per revoked
+/// key and signer, so no revocation ever supersedes another.
 /// </summary>
 internal static class RevocationRules
 {

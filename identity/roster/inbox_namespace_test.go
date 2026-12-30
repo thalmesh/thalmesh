@@ -43,12 +43,9 @@ func TestRootRevocationFailingV4DoesNotExemptAdmin(t *testing.T) {
 	a2 := f.adminRec(t2)
 	a2.NatsUser = u
 	f.add(f.root, thalmeshv1.RecordType_RECORD_TYPE_ADMIN, a2)
-	// t2 signs a NodeRecord carrying its own key id (any admin may).
-	n := f.node("node-t", t2, "mailboxtttttttttttt", 1)
-	f.add(t2, thalmeshv1.RecordType_RECORD_TYPE_NODE, n)
 	id := t2.PublicKey().KeyID()
 	f.add(f.root, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, &thalmeshv1.RevocationRecord{
-		Scope: tScope, KeyId: id[:], NatsUser: u, // names the admin's NATS user, not the node's
+		Scope: tScope, KeyId: id[:], NatsUser: "not-an-nkey",
 	})
 	r, rej := Load(RootKey{Scope: tScope, PublicKey: f.root.PublicKey()}, f.records, now)
 	for _, x := range rej {

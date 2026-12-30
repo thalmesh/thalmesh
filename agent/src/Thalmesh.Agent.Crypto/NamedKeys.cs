@@ -49,23 +49,16 @@ internal sealed record NamedKeys(
         record.Signature is not null && KeyId.TryFromBytes(record.Signature.KeyId.Span, out var id) && id == signer;
 
     /// <summary>
-    /// The keys a root-signed revocation revokes and evaluation counts (V1-V4): the stored set without any other
-    /// signer's revocations, evaluated; a root revocation counts unconditionally once it passes its field checks.
+    /// The keys a counting root revocation revokes: the root's stored revocations, evaluated by the loader alone. A
+    /// root revocation counts once it is well formed (V2-V4), whatever else is stored.
     /// </summary>
     public static HashSet<KeyId> CountingRootRevocations(RootKey root, IReadOnlyList<SignedRecord> stored, long now)
     {
         var rootSigned = stored.Where(r => r.Type == RecordType.Revocation && SignedBy(r, root.PublicKey.KeyId)).ToList();
-        if (rootSigned.Count == 0)
-        {
-            return [];
-        }
-
-        var roster = RosterLoader.Load(root, [.. stored.Where(r => r.Type != RecordType.Revocation || SignedBy(r, root.PublicKey.KeyId))], now).Roster;
         var revoked = new HashSet<KeyId>();
-        foreach (var record in rootSigned)
+        foreach (var record in RosterLoader.Load(root, rootSigned, now).Roster.Revocations())
         {
-            if (KeyId.TryFromBytes(RevocationRecord.Parser.ParseFrom(record.Record).KeyId.Span, out var key)
-                && key != root.PublicKey.KeyId && roster.IsRevoked(key))
+            if (KeyId.TryFromBytes(record.KeyId.Span, out var key))
             {
                 revoked.Add(key);
             }
