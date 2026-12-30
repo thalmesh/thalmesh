@@ -45,7 +45,25 @@ final class SQLiteOutboxStoreTests: XCTestCase {
         let journal = try await store.db.text("PRAGMA journal_mode")
         let synchronous = try await store.db.text("PRAGMA synchronous")
         let version = try await store.db.text("PRAGMA user_version")
-        XCTAssertEqual([journal, synchronous, version], ["wal", "2", "1"])
+        XCTAssertEqual([journal, synchronous, version], ["wal", "2", "2"])
+    }
+
+    func testAFileOfTheFirstVersionKeepsItsEntriesWhichHaveNoNodeKey() async throws {
+        let url = try file()
+        let old = try SQLiteDatabase(path: url.path)
+        try SQLiteSchema.configure(old, steps: Array(SQLiteOutboxStore.steps.prefix(1)))
+        try old.execute(
+            """
+            INSERT INTO outbox VALUES('scope-a', x'01', 'node-b', 'mail.node-b', x'02', 9, 0, 5, 1, 600)
+            """)
+        old.close()
+        let store = try SQLiteOutboxStore(url: url)
+        let all = try await store.entries(scope: "scope-a")
+        XCTAssertEqual(all, [
+            OutboxEntry(
+                scope: "scope-a", envelopeID: Data([1]), node: "node-b", nodeKeyID: nil, subject: "mail.node-b",
+                payload: Data([2]), deadline: 9, once: false, lastSent: 5, attempts: 1, interval: 600)
+        ])
     }
 
     func testADamagedFileIsMovedAsideAndAFreshStoreStarts() async throws {

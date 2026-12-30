@@ -78,7 +78,7 @@ final class Fixture {
         OneKey(key: receiver.epoch)
     }
 
-    private func node(_ p: Peer, index: Int) -> TMNodeRecord {
+    func node(_ p: Peer, index: Int) -> TMNodeRecord {
         TMNodeRecord.with {
             $0.scope = scope
             $0.nodeID = p.id
@@ -92,8 +92,10 @@ final class Fixture {
     }
 
     /// The verified roster of the scope. `revoked` names nodes the admin has revoked; `publishing` names senders
-    /// that publish an epoch key as well (the receiver always does).
-    func roster(revoked: [String] = [], publishing: [String] = []) throws -> Roster {
+    /// that publish an epoch key as well (the receiver always does); `extra` records may make others invalid.
+    func roster(
+        revoked: [String] = [], publishing: [String] = [], extra: [TMSignedRecord] = []
+    ) throws -> Roster {
         var records = [
             try RosterRecord.sign(signer: root, type: .scope, message: TMScopeRecord.with {
                 $0.scope = scope
@@ -121,11 +123,13 @@ final class Fixture {
                 $0.keyID = peer(id).signer.publicKey.keyID.bytes
             }))
         }
+        records += extra
         let loaded = Roster.load(
             root: RootKey(scope: scope, publicKey: root.publicKey), records: records, now: t0)
         // A revoked node's epoch key record is rejected along with its node record.
         let withEpochKey = revoked.filter { publishing.contains($0) || $0 == receiver.id }
-        precondition(loaded.rejected.count == revoked.count + withEpochKey.count, "\(loaded.rejected)")
+        precondition(
+            !extra.isEmpty || loaded.rejected.count == revoked.count + withEpochKey.count, "\(loaded.rejected)")
         return loaded.roster
     }
 

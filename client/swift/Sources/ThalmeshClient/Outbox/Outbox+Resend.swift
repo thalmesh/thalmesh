@@ -1,16 +1,21 @@
 import Foundation
+import ThalmeshIdentity
 import ThalmeshMessaging
 
 extension Outbox {
-    /// Drops what has expired or whose node left the roster, and republishes what is due: the same bytes, the
-    /// wait doubling from 10 minutes up to 6 hours. Once messages are never resent. A store error stops the
-    /// pass; the next call carries on.
+    /// Drops what has expired or whose node was revoked, and republishes what is due: the same bytes, the wait
+    /// doubling from 10 minutes up to 6 hours. Once messages are never resent. An entry whose node is missing
+    /// from the roster without a revocation waits: two records can conflict for a moment, or the admin that
+    /// signed the node was revoked and another has yet to sign it again. A store error stops the pass; the next
+    /// call carries on.
     public func resendDue(now: Int64) async throws {
         for entry in try await store.entries(scope: scope) {
             if now - TMReceiverRules.skewMs > entry.deadline {  // expiry first: a revoked, expired entry counts expired
                 try await drop(entry, counter: "expired")
             } else if roster.node(entry.node) == nil {
-                try await drop(entry, counter: "dropped.revoked")
+                if isRevoked(entry) {
+                    try await drop(entry, counter: "dropped.revoked")
+                }
             } else if !entry.once, now >= entry.lastSent + entry.interval {
                 let schedule = OutboxSchedule.backOff(observed: entry.lastSent, cap: Self.maxInterval)
                 try await publish(entry, schedule: schedule, now: now)
@@ -47,6 +52,15 @@ extension Outbox {
     /// Whether an entry may still go out: not expired, and its node is in the roster.
     func isLive(_ entry: OutboxEntry, now: Int64) -> Bool {
         now - TMReceiverRules.skewMs <= entry.deadline && roster.node(entry.node) != nil
+    }
+
+    /// Whether the identity key the entry's node had is revoked. False when an older version filed the entry
+    /// without it; such an entry waits until it expires.
+    private func isRevoked(_ entry: OutboxEntry) -> Bool {
+        guard let bytes = entry.nodeKeyID, let key = KeyID(bytes: bytes) else {
+            return false
+        }
+        return roster.isRevoked(key)
     }
 
     private func drop(_ entry: OutboxEntry, counter: String) async throws {

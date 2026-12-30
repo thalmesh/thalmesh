@@ -42,8 +42,8 @@ public actor Outbox {
         self.transport = transport
     }
 
-    /// Swaps in a newer verified roster of the same scope (another scope is ignored). Entries for a node that
-    /// left it are dropped by the next `resendDue`.
+    /// Swaps in a newer verified roster of the same scope (another scope is ignored). Entries for a node whose key
+    /// was revoked are dropped by the next `resendDue`; those for a node that is missing for another reason wait.
     public func setRoster(_ newRoster: Roster) {
         if newRoster.scope == scope {
             roster = newRoster
@@ -86,6 +86,7 @@ public actor Outbox {
             scope: scope,
             envelopeID: sealed.envelopeID,
             node: node,
+            nodeKeyID: roster.node(node)?.keyID.bytes,
             subject: sealed.subject,
             payload: sealed.payload,
             deadline: sealed.deadline,
@@ -98,7 +99,7 @@ public actor Outbox {
 
     /// The second half of `send`: publishes a filed entry for the first time. Does nothing when a resend
     /// published or dropped it while the caller connected, or when it expired or its node left the roster
-    /// meanwhile (`resendDue` drops it then).
+    /// meanwhile (`resendDue` then drops it, or sends it once the node is back).
     func publishFiled(_ envelopeID: Data, now: Int64) async throws {
         guard let entry = try await store.entry(scope: scope, envelopeID: envelopeID), entry.attempts == 0,
             isLive(entry, now: now)
