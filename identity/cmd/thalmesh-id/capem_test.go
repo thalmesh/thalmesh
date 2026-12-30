@@ -1,10 +1,28 @@
 package main
 
 import (
+	"encoding/hex"
+	"encoding/pem"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/thalmesh/thalmesh/identity/internal/vectors"
 )
+
+// The certificates every language must decide alike as a hub CA.
+func TestCheckCAPEMVectors(t *testing.T) {
+	for _, c := range vectors.HubCAVectors().Cases {
+		der, err := hex.DecodeString(c.DER)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = checkCAPEM(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+		if (err == nil) != c.Accept {
+			t.Errorf("%s: err %v, want accept=%v", c.Name, err, c.Accept)
+		}
+	}
+}
 
 func TestCheckCAPEM(t *testing.T) {
 	dir := t.TempDir()
