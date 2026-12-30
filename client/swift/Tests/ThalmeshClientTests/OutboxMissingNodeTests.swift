@@ -20,7 +20,7 @@ final class OutboxMissingNodeTests: XCTestCase {
     }
 
     /// The admin that signed node-b is revoked, and another has yet to sign the node again.
-    func testMailWaitsUntilAnotherAdminSignsItsNodeAgain() async throws {
+    func testMailWaitsWhileTheAdminOfItsNodeIsRevoked() async throws {
         let f = try SenderFixture()
         let revocation = try RosterRecord.sign(
             signer: f.fixture.root, type: .revocation, message: TMRevocationRecord.with {

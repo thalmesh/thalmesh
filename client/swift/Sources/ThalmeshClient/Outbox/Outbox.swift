@@ -99,7 +99,7 @@ public actor Outbox {
 
     /// The second half of `send`: publishes a filed entry for the first time. Does nothing when a resend
     /// published or dropped it while the caller connected, or when it expired or its node left the roster
-    /// meanwhile (`resendDue` drops it then).
+    /// meanwhile (`resendDue` then drops it, or sends it once the node is back).
     func publishFiled(_ envelopeID: Data, now: Int64) async throws {
         guard let entry = try await store.entry(scope: scope, envelopeID: envelopeID), entry.attempts == 0,
             isLive(entry, now: now)
