@@ -79,7 +79,7 @@ public sealed class PeerLinks : IPeerRequests, IAsyncDisposable
     /// connect timeout plus the reply timeout (#59): a connection that was open and lost its server waits for a
     /// reconnect before it publishes, and that wait has no bound of its own, so a dead hub would hold the call forever.
     /// </summary>
-    public async Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null)
+    public async Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null, NatsHeaders? headers = null)
     {
         var reply = timeout ?? DefaultTimeout;
         var deadline = DefaultTimeout + reply;
@@ -88,7 +88,7 @@ public sealed class PeerLinks : IPeerRequests, IAsyncDisposable
             Enter(conn);
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
             attempt.CancelAfter(deadline);
-            var call = conn.RequestAsync<byte[], byte[]>(subject, data, replyOpts: new NatsSubOpts { Timeout = reply }, cancellationToken: attempt.Token).AsTask();
+            var call = conn.RequestAsync<byte[], byte[]>(subject, data, headers: headers, replyOpts: new NatsSubOpts { Timeout = reply }, cancellationToken: attempt.Token).AsTask();
             try
             {
                 // WaitAsync bounds the call even where the client does not watch the token while it waits.

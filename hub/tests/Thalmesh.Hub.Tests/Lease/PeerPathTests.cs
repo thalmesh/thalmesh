@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using NATS.Client.Core;
+using Thalmesh.Hub.Config;
 using Thalmesh.Hub.Lease;
 using Thalmesh.Hub.Service;
 using Thalmesh.Hub.Tests.Nats;
@@ -42,6 +43,41 @@ public sealed class PeerPathTests
 
         await using var wrongCa = Leases(f, auth, new PinnedCa(stranger.CaFile));
         Assert.DoesNotContain(LoopbackScope.HubNode, (await wrongCa.GetAsync()).Reachable);
+    }
+
+    [Fact]
+    public async Task ARoleLeaseIsForwardedToTheDecidingHubOverWssAndMarkedAsForwarded()
+    {
+        using var ca = new TestCa();
+        await using var f = await ApiFixture.StartAsync(secondHub: true, tls: ca);
+        var s = f.Scope;
+        var peer = TestKey.Create();
+        var auth = NatsAuthOpts.Default with { NKey = peer.Public, Seed = peer.Seed };
+        WithPeer(s, peer, [s.WebSocketUrl]);
+        await RenderAndReloadAsync(s);
+        await using var links = new PeerLinks(Peer, s.Service, () => s.Roster, auth, new PinnedCa(ca.CaFile).Validate);
+        var merged = new ConcurrentQueue<Messaging.V1.SignedRecord>();
+        RoleLeaseShare Share(IPeerRequests hubs) => new(LoopbackScope.Scope, hubs, () => f.Roster.Published, _ => true, Merge, f.Clock, _ => { });
+        Task<bool> Merge(Messaging.V1.SignedRecord r, CancellationToken ct)
+        {
+            merged.Enqueue(r);
+            return Task.FromResult(true);
+        }
+
+        var second = Share(links);
+        await second.RefreshAsync();
+        var lease = f.Records.Lease("assistant", "node-n", 1, f.Clock.GetUtcNow().ToUnixTimeMilliseconds());
+        var answer = await second.DecideElsewhereAsync(lease, "assistant", forwarded: false, CancellationToken.None);
+        Assert.True(answer is { Ok: true }, $"{answer}");
+        Assert.Equal(lease, Assert.Single(merged)); // read back from the hub that decided
+
+        // The first hub now believes that another one decides: it sees that the put was forwarded and does not pass it on.
+        await using var other = new FakePeers();
+        other.Answers("hub-0", _ => []);
+        f.Server.Share = Share(new Before(other));
+        await f.Server.Share.RefreshAsync();
+        answer = await second.DecideElsewhereAsync(lease, "assistant", forwarded: false, CancellationToken.None);
+        Assert.Equal("hub-p: hub-0 decides, not this hub; try again", answer?.Reason);
     }
 
     [Fact]
@@ -158,5 +194,81 @@ public sealed class PeerPathTests
         {
             await Task.Delay(20);
         }
+    }
+
+    // A put that waits for a hub that does not answer must not hold up the hub role's own puts.
+    [Fact]
+    public async Task ASharedPutThatWaitsDoesNotHoldUpTheHubRole()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        var release = new TaskCompletionSource();
+        var asked = new TaskCompletionSource();
+        await using var fakes = new FakePeers();
+        fakes.Answers("hub-0", _ => []);
+        var slow = new Slow(new Before(fakes), asked, release.Task);
+        f.Server.Share = new RoleLeaseShare(LoopbackScope.Scope, slow, () => f.Roster.Published, _ => true, f.Server.MergeLeaseAsync, f.Clock, _ => { });
+        await f.Server.Share.RefreshAsync();
+        var now = f.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var waiting = ApiFixture.PutAsync(f.App, HubApi.LeasePut(LoopbackScope.Scope), f.Records.Lease("assistant", "node-n", 1, now));
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var own = await ApiFixture.PutAsync(f.App, HubApi.LeasePut(LoopbackScope.Scope), f.Records.Lease(HubLeaseLoop.Role, LoopbackScope.HubNode, 1, now));
+        Assert.True(own.Ok, own.Reason);
+        Assert.False(waiting.IsCompleted);
+        release.SetResult();
+        var decided = await waiting;
+        Assert.True(decided.Ok, decided.Reason); // nobody else answered, so this hub decided
+    }
+
+    [Fact]
+    public async Task ALeaseThatCannotBeTakenOverDoesNotStopTheRound()
+    {
+        await using var f = await ApiFixture.StartAsync();
+        await using var fakes = new FakePeers();
+        var lease = f.Records.Lease("assistant", "node-n", 1, f.Clock.GetUtcNow().ToUnixTimeMilliseconds());
+        fakes.Answers("hub-0", _ => Google.Protobuf.MessageExtensions.ToByteArray(lease));
+        var tried = 0;
+        Task<bool> Merge(Messaging.V1.SignedRecord r, CancellationToken ct)
+        {
+            tried++;
+            throw new InvalidOperationException("the store failed");
+        }
+
+        var share = new RoleLeaseShare(LoopbackScope.Scope, fakes, () => f.Roster.Published, _ => true, Merge, f.Clock, _ => { });
+        await share.RefreshAsync();
+        Assert.Equal(1, tried);
+        Assert.Null(await share.DecideElsewhereAsync(lease, "assistant", forwarded: false, CancellationToken.None)); // it can decide
+    }
+
+    // Holds every put back until it is released, and then does not answer it.
+    private sealed class Slow(IPeerRequests peers, TaskCompletionSource asked, Task release) : IPeerRequests
+    {
+        public string Self => peers.Self;
+
+        public List<(string Hub, List<INatsConnection> Conns)> Targets() => peers.Targets();
+
+        public async Task<byte[]?> RequestAsync(
+            List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null, NatsHeaders? headers = null)
+        {
+            if (subject != HubApi.LeasePut(LoopbackScope.Scope))
+            {
+                return await peers.RequestAsync(conns, subject, data, ct, timeout, headers);
+            }
+
+            asked.TrySetResult();
+            await release;
+            return null;
+        }
+    }
+
+    // The same peers, with this hub last in the order.
+    private sealed class Before(FakePeers peers) : IPeerRequests
+    {
+        public string Self => peers.Self;
+
+        public List<(string Hub, List<INatsConnection> Conns)> Targets() => [.. peers.Targets().OrderBy(t => t.Hub == Self)];
+
+        public Task<byte[]?> RequestAsync(
+            List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null, NatsHeaders? headers = null) =>
+            peers.RequestAsync(conns, subject, data, ct, timeout, headers);
     }
 }

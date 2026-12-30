@@ -126,15 +126,16 @@ public sealed class RoleHoldTests : IDisposable
         Assert.Equal(RoleHoldOutcome.Held, (await h.HoldAsync(4)).Outcome);
     }
 
-    // This node's clock is a day behind, so a live lease looks like one from the future: only the hub can tell its age.
+    // This node's clock is a day behind, so a live lease looks like one from the future. The hub would store this node's
+    // lease as a day old, which every reader takes as over: it says no, and why.
     [Fact]
-    public async Task WithThisNodesClockBehind_ALeaseIsTakenOnceTheHubSaysItsHolderIsGone()
+    public async Task WithThisNodesClockBehind_TheHubRefusesTheTakeAndSaysWhy()
     {
         h.Hub.Ahead = TimeSpan.FromDays(1);
         h.Hub.Set(LeaseHarness.Role, h.Lease("node-b", 3, TimeSpan.FromDays(-1)));
-        Assert.Equal(RoleHoldOutcome.NoAnswer, (await h.HoldAsync(0)).Outcome);
         h.Clock.Advance(10 * Minute);
-        Assert.Equal((RoleHoldOutcome.Held, 4UL), ((await h.HoldAsync(0)).Outcome, (await h.GetAsync()).Epoch));
+        var take = await h.HoldAsync(0);
+        Assert.Equal((RoleHoldOutcome.NoAnswer, "refused by the hub: renewed_at is behind this hub's clock"), (take.Outcome, take.Reason));
     }
 
     [Fact]

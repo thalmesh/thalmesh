@@ -1,6 +1,7 @@
 using Google.Protobuf;
 using NATS.Client.Core;
 using Thalmesh.Hub.Config;
+using Thalmesh.Hub.Lease;
 using Thalmesh.Messaging.V1;
 
 namespace Thalmesh.Hub.Records;
@@ -27,6 +28,7 @@ public sealed class HubApiServer
     private readonly IRecordVerifier verifier;
     private readonly Action<string> log;
     private readonly SemaphoreSlim writes = new(1, 1);
+    private readonly SharedLeasePuts shared;
     private long dropped;
     private long capped;
 
@@ -39,6 +41,17 @@ public sealed class HubApiServer
         this.lease = lease;
         this.verifier = verifier;
         this.log = log;
+        shared = new SharedLeasePuts(scope, conn, roster, lease, verifier, log);
+    }
+
+    /// <summary>
+    /// The other hubs' part in the leases of every role but the hubs' own; null when this hub knows no other hub and
+    /// decides alone. Set before the server runs.
+    /// </summary>
+    public RoleLeaseShare? Share
+    {
+        get => shared.Share;
+        set => shared.Share = value;
     }
 
     /// <summary>Requests whose reply subject was not an _INBOX_ subject, dropped unanswered.</summary>
@@ -88,6 +101,12 @@ public sealed class HubApiServer
             {
                 await foreach (var msg in sub.Msgs.ReadAllAsync(ct))
                 {
+                    if (shared.Takes(msg))
+                    {
+                        await shared.StartAsync(msg, () => AnswerAsync(msg, ct), ct);
+                        continue;
+                    }
+
                     await AnswerAsync(msg, ct);
                 }
 
@@ -115,7 +134,7 @@ public sealed class HubApiServer
         byte[] answer;
         try
         {
-            answer = await HandleAsync(msg.Subject, msg.Data ?? [], ct);
+            answer = await HandleAsync(msg.Subject, msg.Data ?? [], msg.Headers?.ContainsKey(RoleLeaseShare.ForwardedHeader) == true, ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
@@ -137,7 +156,7 @@ public sealed class HubApiServer
 
     private static byte[] Refuse(string reason) => new PutResult { Ok = false, Reason = reason }.ToByteArray();
 
-    private async Task<byte[]> HandleAsync(string subject, byte[] data, CancellationToken ct)
+    internal async Task<byte[]> HandleAsync(string subject, byte[] data, bool forwarded, CancellationToken ct)
     {
         if (subject == HubApi.LeaseGet(scope))
         {
@@ -158,11 +177,36 @@ public sealed class HubApiServer
             return Refuse(refusal);
         }
 
+        // Outside the write lock: this waits for another hub.
+        if (subject == HubApi.LeasePut(scope) && await shared.DecideElsewhereAsync(record!, forwarded, ct) is { } decided)
+        {
+            return decided.ToByteArray();
+        }
+
         await writes.WaitAsync(ct);
         try
         {
             var reason = subject == HubApi.RosterPut(scope) ? await PutRosterAsync(record!, ct) : await PutLeaseAsync(record!, ct);
             return new PutResult { Ok = reason is null, Reason = reason ?? "" }.ToByteArray();
+        }
+        finally
+        {
+            writes.Release();
+        }
+    }
+
+    /// <summary>Keeps a lease read from another hub if it is to replace the stored one; see <see cref="LeaseStore.MergeAsync"/>.</summary>
+    public async Task<bool> MergeLeaseAsync(SignedRecord record, CancellationToken ct)
+    {
+        if (PutPrecheck.Check(record.ToByteArray(), roster.KnownSigners, out _) is not null)
+        {
+            return false;
+        }
+
+        await writes.WaitAsync(ct);
+        try
+        {
+            return await lease.MergeAsync(scope, record, await roster.StateAsync(ct), verifier, ct);
         }
         finally
         {

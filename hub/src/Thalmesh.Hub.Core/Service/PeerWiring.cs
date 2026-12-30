@@ -8,7 +8,7 @@ namespace Thalmesh.Hub.Service;
 
 /// <summary>
 /// Builds the hub-to-hub parts of each scope that has a peer seed and a peer CA: the roster copy from the other hubs,
-/// and, when the local agent is configured, the hub-role lease loop.
+/// the shared leases of all other roles, and, when the local agent is configured, the hub-role lease loop.
 /// </summary>
 internal static class PeerWiring
 {
@@ -39,6 +39,9 @@ internal static class PeerWiring
             var scopeLog = (string m) => log($"{s.Scope}: {m}");
             var copier = new RosterCopier(s.Scope, links, s.Roster, s.Service, TimeProvider.System, scopeLog);
             runners.Add(copier.RunAsync);
+            var roster = s.Roster;
+            s.Api.Share = new RoleLeaseShare(s.Scope, links, () => roster.Published, h => copier.CaughtUpWith([h]), s.Api.MergeLeaseAsync, TimeProvider.System, scopeLog);
+            runners.Add(s.Api.Share.RunAsync);
             if (local is not null)
             {
                 runners.Add(Loop(s, links, local, CaughtUpGate(copier), scopeLog).RunAsync);
@@ -67,7 +70,7 @@ internal static class PeerWiring
     {
         if (opts.PeerSeedFile is null)
         {
-            log($"{s.Scope}: hub-to-hub copy and lease loop off: no peer_seed_file configured");
+            log($"{s.Scope}: hub-to-hub copy and lease loop off: no peer_seed_file configured; role leases are not shared with other hubs");
             return null;
         }
 
@@ -75,7 +78,7 @@ internal static class PeerWiring
         {
             // Never the OS trust store: against the scope's private CA every peer would look unreachable and
             // each hub would take the role after the takeover period.
-            log($"{s.Scope}: hub-to-hub copy and lease loop refused to start: peer_seed_file is set but peer_ca_file is not");
+            log($"{s.Scope}: hub-to-hub copy and lease loop refused to start: peer_seed_file is set but peer_ca_file is not; role leases are not shared with other hubs");
             return null;
         }
 

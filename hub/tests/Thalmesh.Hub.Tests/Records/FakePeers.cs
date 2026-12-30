@@ -40,7 +40,7 @@ internal sealed class FakePeers : IPeerRequests, IAsyncDisposable
     public List<(string Hub, List<INatsConnection> Conns)> Targets() =>
         [(Self, []), .. serve.Keys.Select(h => (h, new List<INatsConnection> { Marker(h) }))];
 
-    public Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null)
+    public Task<byte[]?> RequestAsync(List<INatsConnection> conns, string subject, byte[] data, CancellationToken ct, TimeSpan? timeout = null, NatsHeaders? headers = null)
     {
         var hub = ((NatsConnection)conns[0]).Opts.Name;
         var after = RosterGet.Parser.ParseFrom(data).AfterRevision;
