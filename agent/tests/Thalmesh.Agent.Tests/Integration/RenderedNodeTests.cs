@@ -134,6 +134,31 @@ public sealed class RenderedNodeTests
     }
 
     [Fact]
+    public async Task TheSameNodeAndEnvelopeIdInTwoScopes_AreTwoMessages_ARepeatInOneIsNot()
+    {
+        await using var node = await RenderedNode.StartAsync(hubs: 1);
+        await using var agent = await node.ConnectAsync(node.Agent);
+        await using var agentState = await node.ConnectAsync(node.AgentState);
+        await NodeStorage.OpenAsync(new NatsJSContext(agentState), new NatsJSContext(agent));
+        var delivery = new LocalInDelivery(new NatsJSContext(agent));
+        foreach (var scope in new[] { "scope-a", "scope-b", "scope-b" })
+        {
+            Assert.True(await delivery.DeliverAsync(scope, "assistant.note", "node-b", string.Empty, "01", [1], CancellationToken.None));
+        }
+
+        await using var host = await node.ConnectAsync(node.Host, "_INBOX_host");
+        var consumer = await LocalInConsumer.CreateAsync(new NatsJSContext(host), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit });
+        var subjects = new List<string>();
+        await foreach (var msg in consumer.FetchAsync(new NatsJSFetchOpts { MaxMsgs = 3, Expires = TimeSpan.FromSeconds(2) }, NATS.Client.Core.NatsRawSerializer<byte[]>.Default))
+        {
+            subjects.Add(msg.Subject);
+            await msg.AckAsync();
+        }
+
+        Assert.Equal(["local.v1.in.scope-a.assistant.note", "local.v1.in.scope-b.assistant.note"], subjects);
+    }
+
+    [Fact]
     public async Task AfterThePreferredHubComesBack_TheLeafReturnsToItWithOneDisconnect()
     {
         await using var node = await RenderedNode.StartAsync(hubs: 2);
