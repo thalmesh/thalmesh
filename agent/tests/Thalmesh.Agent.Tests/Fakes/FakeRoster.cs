@@ -17,13 +17,15 @@ internal sealed class FakeRoster(string scope, string self) : IScopeRoster, IRos
 
     public IReadOnlyList<RosterNode> Nodes => nodes;
 
+    public IReadOnlyList<RosterClaim>? Claims { get; set; }
+
     /// <summary>Other scopes' rosters, for multi-scope tests.</summary>
     public Dictionary<string, FakeRoster> Others { get; } = [];
 
     /// <summary>Adds a node with a mailbox and, unless told otherwise, a current epoch key of this scope.</summary>
     public FakeRoster With(string id, string mailbox, bool epochKey = true, params string[] roles)
     {
-        nodes.Add(new RosterNode(id, mailbox, false, roles));
+        nodes.Add(new RosterNode(id, mailbox, false, roles, IdentityKeyOf(scope, id)));
         if (epochKey)
         {
             keys[id] = new EpochPublicKey(scope, id, KeyIdOf(scope, id), new byte[65], 0);
@@ -37,6 +39,14 @@ internal sealed class FakeRoster(string scope, string self) : IScopeRoster, IRos
     {
         nodes.RemoveAll(n => n.Id == id);
         keys.Remove(id);
+        return this;
+    }
+
+    /// <summary>Enrols a node again with another identity key.</summary>
+    public FakeRoster ReEnrolled(string id, string identityKeyId)
+    {
+        var at = nodes.FindIndex(n => n.Id == id);
+        nodes[at] = nodes[at] with { IdentityKeyId = identityKeyId };
         return this;
     }
 
@@ -61,6 +71,9 @@ internal sealed class FakeRoster(string scope, string self) : IScopeRoster, IRos
     public EpochPublicKey? CurrentEpochKey(string nodeId) => keys.GetValueOrDefault(nodeId);
 
     public RosterNode? RoleHolder(string role) => holders.TryGetValue(role, out var id) ? Node(id) : null;
+
+    /// <summary>The identity key id of a node added with <see cref="With"/>, as hex.</summary>
+    public static string IdentityKeyOf(string scope, string node) => Convert.ToHexStringLower(KeyIdOf("identity/" + scope, node));
 
     public static byte[] KeyIdOf(string scope, string node) =>
         System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(scope + "/" + node))[..16];

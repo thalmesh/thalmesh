@@ -121,7 +121,8 @@ public sealed partial class MailReceiver
     }
 
     // Hands one filed Body to LOCAL_IN. Returns true when it is settled: delivered, or not to be delivered because it
-    // expired meanwhile, its sender was revoked since (contracts 1.8), or its kind is unknown here (rule 10).
+    // expired meanwhile, its sender was revoked or enrolled again with another key since (contracts 1.8; rule 4 would
+    // refuse the old key's signature now), or its kind is unknown here (rule 10).
     private async Task<bool> DeliverOneAsync(string key, InboxRecord record, CancellationToken ct)
     {
         var parts = key.Split('.');
@@ -132,9 +133,15 @@ public sealed partial class MailReceiver
             return true;
         }
 
-        if (rosters.For(parts[0])?.Node(parts[1]) is null)
+        if (rosters.For(parts[0])?.Node(parts[1]) is not { } sender)
         {
             Counters.Drop("sender revoked before delivery");
+            return true;
+        }
+
+        if (record.SignerKeyId.Length > 0 && record.SignerKeyId != sender.IdentityKeyId)
+        {
+            Counters.Drop("sender's key replaced before delivery");
             return true;
         }
 
@@ -144,7 +151,7 @@ public sealed partial class MailReceiver
             return true;
         }
 
-        if (!await delivery.DeliverAsync(parts[0], record.Kind, parts[1], parts[2], record.Body, ct))
+        if (!await delivery.DeliverAsync(parts[0], record.Kind, parts[1], record.SignerKeyId, parts[2], record.Body, ct))
         {
             return false;
         }

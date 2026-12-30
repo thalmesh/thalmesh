@@ -13,6 +13,7 @@ public sealed class IdentityRosters(IReadOnlyList<RosterScope> scopes, IRosterSo
 {
     private readonly Dictionary<string, RosterScope> byScope = scopes.ToDictionary(s => s.Root.Scope, StringComparer.Ordinal);
     private readonly Dictionary<string, ScopeRoster> verified = new(StringComparer.Ordinal);
+    private readonly HashSet<string> fetched = new(StringComparer.Ordinal);
     private readonly Lock gate = new();
     private readonly Dictionary<string, Lock> reloadGates = scopes.ToDictionary(s => s.Root.Scope, _ => new Lock(), StringComparer.Ordinal);
 
@@ -49,6 +50,26 @@ public sealed class IdentityRosters(IReadOnlyList<RosterScope> scopes, IRosterSo
     }
 
     /// <inheritdoc/>
-    public IScopeRoster? For(string scope) =>
-        Verified(scope) is { } roster ? new IdentityScopeRoster(roster, byScope[scope].Self, roleHolder) : null;
+    public IScopeRoster? For(string scope)
+    {
+        // Both under one lock: a roster from before the full fetch must not count as fetched.
+        lock (gate)
+        {
+            return verified.TryGetValue(scope, out var roster)
+                ? new IdentityScopeRoster(roster, byScope[scope].Self, fetched.Contains(scope), roleHolder)
+                : null;
+        }
+    }
+
+    /// <summary>
+    /// Notes that the source now holds everything a hub returned for scope, and that the roster was loaded from it. From
+    /// then on the roster's claims count as known.
+    /// </summary>
+    public void MarkFetched(string scope)
+    {
+        lock (gate)
+        {
+            fetched.Add(scope);
+        }
+    }
 }

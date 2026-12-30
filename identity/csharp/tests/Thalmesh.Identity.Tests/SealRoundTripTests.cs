@@ -62,6 +62,7 @@ public class SealRoundTripTests
         var envelope = EnvelopeSealer.Seal(new SealInput(body.ToByteArray(), [Recipient(epochKey)], sender));
         var opened = EnvelopeOpener.Open(envelope, new OneKey(epochKey), roster);
         Assert.Equal("node-a", opened.SignerNode);
+        Assert.Equal(sender.PublicKey.KeyId, opened.SignerKeyId);
         Assert.Equal(body, opened.Body);
         Assert.Equal(1_020_000, envelope.Header.ExpiresAtUnixMs);
 

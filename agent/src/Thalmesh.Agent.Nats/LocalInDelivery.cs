@@ -8,8 +8,14 @@ namespace Thalmesh.Agent.Nats;
 /// <summary>Publishes verified Bodies into the node's LOCAL_IN stream (contracts 2.3).</summary>
 public sealed class LocalInDelivery(INatsJSContext local) : ILocalDelivery
 {
+    /// <summary>
+    /// The header with the key id of the identity key that signed the Body, 32 lower-case hex digits. It is left out when
+    /// the signer is not known. Only the agent may publish on local.v1.in, so a client can trust it.
+    /// </summary>
+    public const string SignerKeyIdHeader = "Thalmesh-Signer-Key-Id";
+
     /// <inheritdoc/>
-    public async Task<bool> DeliverAsync(string scope, string kind, string senderNode, string idHex, byte[] body, CancellationToken ct)
+    public async Task<bool> DeliverAsync(string scope, string kind, string senderNode, string signerKeyId, string idHex, byte[] body, CancellationToken ct)
     {
         try
         {
@@ -18,6 +24,7 @@ public sealed class LocalInDelivery(INatsJSContext local) : ILocalDelivery
                 body,
                 NatsRawSerializer<byte[]>.Default,
                 new NatsJSPubOpts { MsgId = senderNode + "." + idHex },
+                signerKeyId.Length > 0 ? new NatsHeaders { [SignerKeyIdHeader] = signerKeyId } : null,
                 cancellationToken: ct);
             return ack.Error is null;
         }

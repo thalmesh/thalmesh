@@ -29,4 +29,11 @@ public interface IScopeRoster
 
     /// <summary>All valid nodes.</summary>
     IReadOnlyList<RosterNode> Nodes { get; }
+
+    /// <summary>
+    /// The scheduler claims, at most one per host; a host without one is not listed. Null while nobody can say whom a
+    /// host follows: until the whole roster was fetched from a hub since the agent started, because a copy stored
+    /// earlier can lack claims (an older agent refused them).
+    /// </summary>
+    IReadOnlyList<RosterClaim>? Claims { get; }
 }

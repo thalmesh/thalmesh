@@ -242,7 +242,7 @@ What each component does with it:
 | deliver | `local.v1.in.{scope}.{kind}` (exists) | `thalmesh.v1.Body`, published by the agent into stream `LOCAL_IN` |
 | envelope state | `local.v1.ctl.envelope.get` | `EnvelopeQuery{scope, envelope_id}` → `EnvelopeState` |
 | delivery events | `local.v1.evt.delivery.{scope}` | `EnvelopeState` on each change (acked, expired, dropped) |
-| roster view | `local.v1.ctl.roster.get` | `RosterQuery{scope}` → `RosterView` (nodes: id, mailbox, kind, roles, has current epoch key; hubs in order) |
+| roster view | `local.v1.ctl.roster.get` | `RosterQuery{scope}` → `RosterView` (nodes: id, mailbox, kind, roles, has current epoch key, identity key id; hubs in order; the scheduler claims and `claims_known`, 2.5) |
 | role lease | `local.v1.ctl.lease.get` | `RoleLeaseQuery{scope, role}` → `RoleLease` (2.4) |
 | hold a role | `local.v1.ctl.role.hold.{scope}.{role}` | `RoleHold{epoch}` → `RoleHoldResult` (2.4) |
 | status | `local.v1.ctl.status` | empty → `AgentStatus` (per scope: connected hub, leaf up, outbox depth, oldest pending age, inbox count, epoch key age) |
@@ -286,6 +286,15 @@ A role other than `hub` is held by a local client through its agent. The lease r
   - **A hostile hub** can pass on any lease that a node allowed the role really signed, so it can move the role between those nodes.
   - The epoch for a take also counts the epoch of a record that does not verify, because the hub compares with it. So a hostile hub can make a node sign a high epoch. Agents that saw that lease ignore lower ones until it is 10 minutes old, and their later takes rise by up to 1024 epochs instead of 1.
   - Mail to a role is sealed to the node that held it when the mail was sent. After a takeover the new holder pulls such mail from the role's mailbox and drops it, because it cannot open it. The sender learns this only when the mail expires, after up to 7 days, and has to send it again.
+
+### 2.5 Who signed, and whom a host follows
+A node id can be enrolled again with another key. A client for which the signer matters therefore compares key ids, never node ids.
+- **Signer of a delivered message.** The agent publishes each Body into `LOCAL_IN` with the header `Thalmesh-Signer-Key-Id`: the key id of the identity key that signed it, as 32 lower-case hex digits. `RosterNode.identity_key_id` is the same id as 16 bytes. The agent files the key id with the Body, so a redelivery after a restart carries it too.
+  - Without the header the signer is unknown and matches nothing. That happens for mail that an older agent filed or published.
+  - A Body that waits in INBOX is dropped when its sender was revoked, or was enrolled again with another key: rule 4 would refuse the old key's signature now. The e2e ack has already gone, so the sender does not learn it. For mail filed without a key id only the revocation is checked.
+  - A Body already in `LOCAL_IN` stays there when its signer is revoked or replaced. So a handler compares the header with the roster view when it acts on the message, not only once.
+- **Claims.** `RosterView.claims` lists what each host follows (rules C1 to C4 in `identity/SPEC.md`). `claims_known` is true once the agent has fetched the whole roster from a hub since it started, and holds the scope's ScopeRecord. Before that, a missing claim says nothing: the stored copy can come from an agent that refused claims. After a restart without a reachable hub it stays false, and clients then treat every host as one that nobody can speak for.
+  - A hub that does not know claims yet, or that holds some back, looks like one without them. So all hubs are updated before the first claim is written.
 
 ## 3. Agent ⇄ hub (steps 4 and 5)
 
@@ -395,7 +404,7 @@ All buckets are created with `allow_rollup_hdrs: false`. OUTBOX entries are remo
 | `OUTBOX` | `<scope>.<envelope_id hex>` | Envelope bytes + destination, first sent, last sent, deadline, attempts |
 | `OUTBOX_SEQ` | `<scope>.<lane>` | last assigned seq |
 | `OUTBOX_IDEM` | `<scope>.<sha256(idempotency key) hex>` | envelope_id + seq of the first send (7 d) |
-| `INBOX` | `<scope>.<sender node>.<envelope_id hex>` | filed_at, lane, seq, and the Body until it has reached LOCAL_IN; afterwards only the marker (CHANGE from subjects.yaml's `<node>/<hex>`: dots allow wildcard watches, and the scope is part of the key) |
+| `INBOX` | `<scope>.<sender node>.<envelope_id hex>` | filed_at, lane, seq, the signer's key id, and the Body until it has reached LOCAL_IN; afterwards only the marker (CHANGE from subjects.yaml's `<node>/<hex>`: dots allow wildcard watches, and the scope is part of the key) |
 | `LANES` | `<scope>.<sender node>.<lane>` | floor + recorded skips |
 | `ROSTER_<scope>` | as ROSTER | local verified copy |
 | `LEASES` | `<scope>.<role>` | the highest lease seen, as signed (2.4) |

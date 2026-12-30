@@ -44,16 +44,19 @@ public sealed class RealCryptoEndToEndTests
 
         var consumer = await LocalInConsumer.CreateAsync(new NatsJSContext(await mesh.ConnectAsync("node-b", "host", "_INBOX_host")), new ConsumerConfig("host") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, cts.Token);
         Body? delivered = null;
+        string? signer = null;
         for (var i = 0; i < 20 && delivered is null; i++)
         {
             await foreach (var msg in consumer.FetchAsync(new NatsJSFetchOpts { MaxMsgs = 1, Expires = TimeSpan.FromSeconds(1) }, NatsRawSerializer<byte[]>.Default, cts.Token))
             {
                 delivered = Body.Parser.ParseFrom(msg.Data);
+                signer = msg.Headers?[LocalInDelivery.SignerKeyIdHeader].ToString();
                 await msg.AckAsync(cancellationToken: cts.Token);
             }
         }
 
         Assert.Equal(("node-a", "sealed"), (delivered!.Node, AssistantNote.Parser.ParseFrom(delivered.Payload).Text));
+        Assert.Equal(scope.IdentityOf("node-a").ToString(), signer);
 
         // What the hub stored is the sealed envelope: the text is not in it.
         var hubJs = new NatsJSContext(await mesh.ConnectAsync("node-b", "scope", "_INBOX_" + MailboxB), new NatsJSOpts(NatsOpts.Default, domain: "hub-h1"));

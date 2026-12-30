@@ -75,6 +75,6 @@ internal sealed class PlainCrypto(string self) : IEnvelopeCrypto
             return OpenResult.Rejected("header does not match body");
         }
 
-        return new OpenResult(body, ReportSigner ?? signer, string.Empty);
+        return new OpenResult(body, ReportSigner ?? signer, FakeRoster.IdentityKeyOf(scope, signer), string.Empty);
     }
 }

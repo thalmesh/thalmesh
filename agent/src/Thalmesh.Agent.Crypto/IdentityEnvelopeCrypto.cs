@@ -51,7 +51,7 @@ public sealed class IdentityEnvelopeCrypto(IdentityRosters rosters, IReadOnlyDic
         try
         {
             var opened = EnvelopeOpener.Open(envelope, own.EpochKeys, roster);
-            return new OpenResult(opened.Body, opened.SignerNode, string.Empty);
+            return new OpenResult(opened.Body, opened.SignerNode, opened.SignerKeyId.ToString(), string.Empty);
         }
         catch (ReceiverRuleException e)
         {

@@ -50,13 +50,13 @@ public static class EnvelopeOpener
             throw new ReceiverRuleException(5, "Body does not parse");
         }
 
-        if (body.Node != signer)
+        if (body.Node != signer.Record.NodeId)
         {
             throw new ReceiverRuleException(5, "signer is not Body.node");
         }
 
         CheckHeaderBinding(header, body);
-        return new OpenedEnvelope(body, signed.Body.ToByteArray(), signer);
+        return new OpenedEnvelope(body, signed.Body.ToByteArray(), signer.Record.NodeId, signer.KeyId);
     }
 
     /// <summary>
@@ -162,8 +162,8 @@ public static class EnvelopeOpener
         return plain;
     }
 
-    /// <summary>Rule 4; returns the signer's node id.</summary>
-    private static string CheckSignature(SignedBody signed, ScopeRoster roster)
+    /// <summary>Rule 4; returns the signer's node.</summary>
+    private static NodeView CheckSignature(SignedBody signed, ScopeRoster roster)
     {
         var signature = signed.Signature ?? new Signature();
         if (signature.Algorithm != SignatureAlgorithm.EcdsaP256Sha256)
@@ -186,7 +186,7 @@ public static class EnvelopeOpener
             throw new ReceiverRuleException(4, "signature does not verify");
         }
 
-        return node.Record.NodeId;
+        return node;
     }
 
     /// <summary>The header half of rule 6.</summary>

@@ -23,8 +23,16 @@ public sealed class RosterSync(string scope, IHubRoster hub, RosterCopy copy, Id
     /// <summary>How often the whole roster is fetched again, to catch what the watch missed.</summary>
     public TimeSpan RefreshEvery { get; init; } = TimeSpan.FromMinutes(5);
 
-    /// <summary>Fetches the whole roster once, storing each chunk as it arrives, and applies it; returns the changes made.</summary>
-    public Task<int> RefreshAsync(CancellationToken ct) => ApplyAsync(hub.GetAsync(ct), ct);
+    /// <summary>
+    /// Fetches the whole roster once, storing each chunk as it arrives, and applies it; returns the changes made. Once
+    /// it completed, the scope's claims count as known; one that failed midway does not count.
+    /// </summary>
+    public async Task<int> RefreshAsync(CancellationToken ct)
+    {
+        var changes = await ApplyAsync(hub.GetAsync(ct), ct);
+        rosters.MarkFetched(scope);
+        return changes;
+    }
 
     /// <summary>Follows the watch subject until it ends or fails (the supervisor restarts it).</summary>
     public async Task WatchAsync(CancellationToken ct)

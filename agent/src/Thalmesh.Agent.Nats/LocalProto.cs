@@ -29,7 +29,7 @@ public static class LocalProto
         Reason = change.Reason,
     };
 
-    /// <summary>A scope's roster as RosterView.</summary>
+    /// <summary>A scope's roster as RosterView; claims_known is false while the roster cannot say whom a host follows.</summary>
     public static Proto.RosterView ToProto(IScopeRoster roster)
     {
         var view = new Proto.RosterView { Scope = roster.Scope };
@@ -42,9 +42,22 @@ public static class LocalProto
                 Mailbox = node.Mailbox,
                 Kind = node.IsApp ? Proto.RosterNodeKind.App : Proto.RosterNodeKind.Node,
                 HasEpochKey = roster.CurrentEpochKey(node.Id) is not null,
+                IdentityKeyId = ByteString.CopyFrom(Convert.FromHexString(node.IdentityKeyId)),
             };
             item.Roles.AddRange(node.Roles);
             view.Nodes.Add(item);
+        }
+
+        if (roster.Claims is { } claims)
+        {
+            view.ClaimsKnown = true;
+            view.Claims.AddRange(claims.Select(c => new Proto.HostClaim
+            {
+                HostNode = c.HostNode,
+                SchedulerRole = c.SchedulerRole,
+                Epoch = c.Epoch,
+                Conflict = c.Conflict,
+            }));
         }
 
         return view;
