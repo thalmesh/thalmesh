@@ -91,18 +91,16 @@ internal sealed class HubGroup : IAsyncDisposable
     public async Task<PutResult> PutAsync(string hub, SignedRecord lease) =>
         PutResult.Parser.ParseFrom(await Hubs[hub].HandleAsync(HubApi.LeasePut(LoopbackScope.Scope), lease.ToByteArray(), false, CancellationToken.None));
 
-    /// <summary>Holder and epoch of the lease a hub gives out, or null.</summary>
-    public async Task<(string Holder, ulong Epoch)?> HeldAsync(string hub)
+    /// <summary>The lease a hub gives out, or null.</summary>
+    public async Task<SignedRecord?> RecordAsync(string hub)
     {
         var reply = await Hubs[hub].HandleAsync(HubApi.LeaseGet(LoopbackScope.Scope), new LeaseGet { Role = Role }.ToByteArray(), false, CancellationToken.None);
-        if (reply.Length == 0)
-        {
-            return null;
-        }
-
-        var l = LeaseRecord.Parser.ParseFrom(SignedRecord.Parser.ParseFrom(reply).Record);
-        return (l.HolderNode, l.Epoch);
+        return reply.Length == 0 ? null : SignedRecord.Parser.ParseFrom(reply);
     }
+
+    /// <summary>Holder and epoch of the lease a hub gives out, or null.</summary>
+    public async Task<(string Holder, ulong Epoch)?> HeldAsync(string hub) =>
+        await RecordAsync(hub) is { } r && LeaseRecord.Parser.ParseFrom(r.Record) is var l ? (l.HolderNode, l.Epoch) : null;
 
     public async ValueTask DisposeAsync()
     {
