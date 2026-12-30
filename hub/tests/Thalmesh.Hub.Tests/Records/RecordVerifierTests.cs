@@ -98,14 +98,18 @@ public sealed class RecordVerifierTests
     }
 
     [Fact]
-    public void ARevocationWhoseFieldsDoNotMatchTheRevokedNodeDoesNotCount()
+    public void ARevocationThatNamesAnotherNodesMailboxDropsOnlyTheMailOfItsOwnKey()
     {
         var (t, s, v) = Setup();
-        var wrong = t.Revocation("node-b", "u7rosnvdbooylckkh5sf", Nk2);
-        Assert.True(v.Verify(wrong, s).Ok);
-        s.Add(wrong);
-        Assert.NotNull(s.ValidNode("node-b")); // V4
-        Assert.Empty(StoredRosterSource.ToSnapshot("scope-a", s).RevokedMail.Keys);
+        var other = s.ValidNode("node-a")!;
+        var own = s.ValidNode("node-b")!.Mailbox;
+        var revocation = t.Revocation("node-b", other.Mailbox, other.NatsUser);
+        Assert.True(v.Verify(revocation, s).Ok);
+        s.Add(revocation);
+        var snapshot = StoredRosterSource.ToSnapshot("scope-a", s);
+        Assert.Null(s.ValidNode("node-b"));
+        Assert.Equal(["node-a"], snapshot.Nodes.Select(n => n.Id));
+        Assert.Equal([own], snapshot.RevokedMail.Keys);
     }
 
     [Fact]

@@ -9,6 +9,8 @@ import (
 
 	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/thalmesh/thalmesh/identity/idkey"
 )
 
 // contentID names a record by its content, name@<SHA-256 of the record>. The
@@ -98,17 +100,43 @@ func describeNodes(ids []string, byID map[string]*thalmeshv1.NodeRecord) string 
 	return s
 }
 
-// describeRevocations says what keeping each revocation would sign: hubs drop
-// the NATS user and purge the mailbox it names.
-func describeRevocations(ids []string, byID map[string]*thalmeshv1.RevocationRecord) string {
+// describeRevocations says what keeping each revocation would sign. The node
+// it names is the revoked admin's word; owners says which nodes' records
+// carry the key it revokes.
+func describeRevocations(ids []string, byID map[string]*thalmeshv1.RevocationRecord, owners map[idkey.KeyID][]string) string {
 	s := ""
 	for _, id := range ids {
 		rv := byID[id]
-		s += fmt.Sprintf("  %s: node %q, mailbox %q, NATS user %q, %s, revoked %s\n",
+		s += fmt.Sprintf("  %s: node %q, mailbox %q, NATS user %q, %s, revoked %s",
 			id, rv.GetNodeId(), rv.GetMailbox(), rv.GetNatsUser(),
 			strings.ToLower(strings.TrimPrefix(rv.GetReason().String(), "REVOCATION_REASON_")), showTime(rv.GetRevokedAtUnixMs()))
+		id, _ := idkey.KeyIDFromBytes(rv.GetKeyId())
+		if nodes := owners[id]; len(nodes) > 0 {
+			s += fmt.Sprintf("; the key is in node records of %q", nodes)
+			if name := rv.GetNodeId(); name != "" && (len(nodes) > 1 || nodes[0] != name) {
+				s += " (CHECK: the revocation hits this key, whatever node it names)"
+			}
+		}
+		s += "\n"
 	}
 	return s
+}
+
+// keyOwners maps each key id to the nodes whose stored records carry it,
+// sorted, whoever signed them and whether or not they count.
+func keyOwners(records []*thalmeshv1.SignedRecord) map[idkey.KeyID][]string {
+	out := map[idkey.KeyID][]string{}
+	for _, sr := range records {
+		var n thalmeshv1.NodeRecord
+		if sr.GetType() != thalmeshv1.RecordType_RECORD_TYPE_NODE || proto.Unmarshal(sr.GetRecord(), &n) != nil {
+			continue
+		}
+		if id, ok := idkey.KeyIDFromBytes(n.GetKeyId()); ok && !slices.Contains(out[id], n.GetNodeId()) {
+			out[id] = append(out[id], n.GetNodeId())
+			slices.Sort(out[id])
+		}
+	}
+	return out
 }
 
 func showTime(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339) }

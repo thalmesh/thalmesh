@@ -46,7 +46,7 @@ public sealed partial class RosterCopy(IReadOnlyDictionary<string, RootKey> root
         }
 
         // The evaluated state is cached per scope and updated per stored record (contracts 3.3); only a stored root
-        // revocation, or a NodeRecord one targets, evaluates the stored set again, and a purge rebuilds it.
+        // revocation evaluates the root revocations again, and a purge rebuilds it.
         var scopeGate = GateOf(scope);
         await scopeGate.WaitAsync(ct);
         try

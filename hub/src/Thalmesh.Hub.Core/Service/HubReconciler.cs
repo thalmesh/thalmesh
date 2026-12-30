@@ -10,7 +10,7 @@ namespace Thalmesh.Hub.Service;
 /// on the first pass; never a restart). A reload leaves live leaf links with their old rights, so when it took a user
 /// away or changed one's rights, the pass closes every leaf link of the scope accounts: valid nodes reconnect within
 /// seconds (MAIL keeps their mail), a revoked one is refused. It then creates the consumers of valid nodes and roles,
-/// deletes those of nodes that are gone, and purges a mailbox only when a counted revocation names it, so a node that
+/// deletes those of nodes that are gone, and purges a mailbox only when its node's key is revoked, so a node that
 /// is merely not valid right now keeps its mail. A scope whose roster turns unusable keeps its last good roster and
 /// does not hold up the others; until every scope has had one usable roster, the current config stays. A failed
 /// reload or kick is redone by the next pass, and the first pass of a process always closes the leaf links once.

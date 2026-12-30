@@ -86,9 +86,8 @@ func TestRevokeNodeRevokesAnOlderEnrolmentToo(t *testing.T) {
 	}
 }
 
-// a signed h's key again with another mailbox. The revocation names the
-// current record's mailbox and that record goes, so the older one needs a
-// revocation of its own.
+// a signed h's key again with another mailbox. The revocation of the
+// key covers both records.
 func TestRevokeNodeCoversAnotherMailboxOfTheSameKey(t *testing.T) {
 	h, root := claimScope(t)
 	d := rosterdir.Dir{Path: h.path("roster")}

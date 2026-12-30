@@ -5,7 +5,7 @@ namespace Thalmesh.Hub.Records;
 
 /// <summary>
 /// The valid roster of a scope from its ROSTER bucket: valid nodes (key and signer unrevoked, signer a valid admin),
-/// valid admins with a NATS user, the mailboxes of counted revocations, and the ScopeRecord's hub order. Every stored
+/// valid admins with a NATS user, the mailboxes of nodes whose key is revoked, and the ScopeRecord's hub order. Every stored
 /// record passed the verifier's shape checks, so the snapshot always renders.
 /// </summary>
 public sealed class StoredRosterSource : IRosterSource
@@ -28,8 +28,8 @@ public sealed class StoredRosterSource : IRosterSource
     /// <summary>
     /// Maps a roster state to the hub's snapshot. Records that collide with an earlier one (same mailbox or nkey,
     /// possible when validity changed after they were stored), or whose mailbox equals an admin key id, are left
-    /// out, so the snapshot always renders and no node shares an admin's reply prefix. Only
-    /// mailboxes that a counted revocation names for the very key of the stored NodeRecord are marked for purging.
+    /// out, so the snapshot always renders and no node shares an admin's reply prefix. Which mailboxes are marked for
+    /// purging follows from the revoked key and its NodeRecord, never from the mailbox a revocation names.
     /// </summary>
     public static RosterSnapshot ToSnapshot(string scope, RosterState state)
     {

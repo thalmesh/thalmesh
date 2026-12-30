@@ -63,7 +63,7 @@ func TestARecordWithUnknownFieldsCannotBeKept(t *testing.T) {
 	}
 }
 
-// b "revokes" node n's key with another node's mailbox. That never counted
+// b's revocation of node n's key names a malformed mailbox. It never counted
 // (V4), and kept it would not count either: the operator must not believe
 // that n is out.
 func TestAKeptRevocationMustCount(t *testing.T) {
@@ -72,7 +72,7 @@ func TestAKeptRevocationMustCount(t *testing.T) {
 	addAdmin(t, h, "c.key")
 	nr, k := signNode(t, h, "c.key", "n", 1, "n")
 	putRecord(t, h, rosterdir.NodeKey("n"), nr)
-	id := putPurge(t, h, "b.key", k.PublicKey().KeyID(), "othermailboxaaaaaaaa")
+	id := putNamingRevocation(t, h, "b.key", k.PublicKey().KeyID(), "Not-A-Mailbox")
 	b := idOf(t, h, "b.key")
 	_, err := revokeAs(h, root, "root.key", b.String(), "--resign-key", h.path("c.key"), "--keep-revocation", id)
 	if err == nil || !strings.Contains(err.Error(), "this revocation would not count") {
@@ -81,6 +81,31 @@ func TestAKeptRevocationMustCount(t *testing.T) {
 	r := loadDir(t, h, root)
 	if _, ok := r.Node("n"); !ok || !r.IsAdmin(b) {
 		t.Fatal("a refused run wrote something")
+	}
+}
+
+// A revocation counts whatever mailbox it names: node n is out before and
+// after an honest admin keeps it.
+func TestAKeptRevocationCountsWhateverMailboxItNames(t *testing.T) {
+	h, root := setup(t)
+	addAdmin(t, h, "b.key")
+	addAdmin(t, h, "c.key")
+	nr, k := signNode(t, h, "c.key", "n", 1, "n")
+	putRecord(t, h, rosterdir.NodeKey("n"), nr)
+	id := putNamingRevocation(t, h, "b.key", k.PublicKey().KeyID(), "othermailboxaaaaaaaa")
+	putRevocation(t, h, "b.key", k.PublicKey().KeyID(), "other-node")
+	out, err := revokeAs(h, root, "root.key", idOf(t, h, "b.key").String())
+	if err == nil || strings.Count(out, `the key is in node records of ["n"]`) != 2 || strings.Count(out, "CHECK") != 1 {
+		t.Fatalf("the list does not say whose key is revoked: %v\n%s", err, out)
+	}
+	if _, ok := loadDir(t, h, root).Node("n"); ok {
+		t.Fatal("n is valid before the run")
+	}
+	if _, err := revokeAs(h, root, "root.key", idOf(t, h, "b.key").String(), "--resign-key", h.path("c.key"), "--keep-revocation", id, "--drop-all-revocations"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadDir(t, h, root).Node("n"); ok {
+		t.Fatal("n is valid after the run")
 	}
 }
 

@@ -121,7 +121,7 @@ func decideNodes(p *planner, nodes []*thalmeshv1.SignedRecord) ([]write, error) 
 // counting with their signer); dropped ones lapse. A compromised admin's
 // revocations of honest nodes must not become permanent under an honest
 // signer. Ids name the revocation, not only the revoked key (contentID): the
-// NATS user and the mailbox in it are what hubs drop and purge.
+// honest signer vouches for the node, NATS user and mailbox it names too.
 func decideNodeRevocations(p *planner, revs []*thalmeshv1.RevocationRecord) ([]write, error) {
 	d := revocationDecision(p.f)
 	ids, byID, err := revocationsByContent(revs)
@@ -131,7 +131,7 @@ func decideNodeRevocations(p *planner, revs []*thalmeshv1.RevocationRecord) ([]w
 	if len(ids) == 0 {
 		return nil, d.refuseNamed("the revoked admin revoked no node key")
 	}
-	fmt.Fprintf(p.e.stdout, "node keys the revoked admin revoked:\n%s", describeRevocations(ids, byID))
+	fmt.Fprintf(p.e.stdout, "node keys the revoked admin revoked:\n%s", describeRevocations(ids, byID, keyOwners(p.snap.Records)))
 	kept, _, err := d.split(ids, "revoked these node keys")
 	if err != nil || len(kept) == 0 {
 		return nil, err
@@ -166,7 +166,7 @@ func decideAdmins(p *planner, revs []*thalmeshv1.RevocationRecord) ([]write, err
 	if len(ids) == 0 { // nothing to decide (also on a rerun); named ids are still refused
 		return nil, d.refuseNamed("the revoked admin revoked no admin")
 	}
-	fmt.Fprintf(p.e.stdout, "admin keys the revoked admin revoked:\n%s", describeRevocations(ids, byID))
+	fmt.Fprintf(p.e.stdout, "admin keys the revoked admin revoked:\n%s", describeRevocations(ids, byID, keyOwners(p.snap.Records)))
 	kept, dropped, err := d.split(ids, "revoked these admins")
 	if err != nil {
 		return nil, err

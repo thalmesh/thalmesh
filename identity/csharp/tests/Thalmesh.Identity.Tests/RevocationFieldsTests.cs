@@ -6,8 +6,8 @@ using Thalmesh.Messaging.V1;
 namespace Thalmesh.Identity.Tests;
 
 /// <summary>
-/// V4 with several node records carrying the revoked key: the fields a root revocation sets must all equal those of
-/// one record that a valid admin signed; records from anyone else are not looked at.
+/// V4 with several node records carrying the revoked key: a revocation counts when what it names is well formed,
+/// whether or not it is what one of those records says.
 /// </summary>
 public class RevocationFieldsTests
 {
@@ -29,25 +29,20 @@ public class RevocationFieldsTests
         { A.Node, string.Empty, string.Empty, true },
         { string.Empty, A.Mailbox, A.User, true },
         { B.Node, B.Mailbox, B.User, true },
-        { A.Node, B.Mailbox, string.Empty, false }, // each field matches some record, but no one record has both
-        { string.Empty, A.Mailbox, B.User, false },
-        { C.Node, string.Empty, string.Empty, false }, // only a record the rogue signed has it
-        { "node-x", string.Empty, string.Empty, false },
+        { A.Node, B.Mailbox, string.Empty, true }, // no one record has both
+        { string.Empty, C.Mailbox, C.User, true }, // only a record the rogue signed has them
+        { "node-x", string.Empty, string.Empty, true },
+        { "Not A Node", string.Empty, string.Empty, false },
+        { A.Node, "Not-A-Mailbox", string.Empty, false },
+        { A.Node, string.Empty, "*", false },
     };
 
     [Theory]
     [MemberData(nameof(Revocations))]
-    public void ARootRevocationCountsWhenOneAdminSignedRecordHasEveryFieldItSets(string node, string mailbox, string user, bool counts)
+    public void ARootRevocationCountsWhenItsFieldsAreWellFormed(string node, string mailbox, string user, bool counts)
     {
         var result = Load(Carrier(admin, A), Carrier(admin, B), Carrier(rogue, C), Revocation(node, mailbox, user));
         Assert.Equal(counts, result.Roster.IsRevoked(key.PublicKey.KeyId));
-    }
-
-    [Fact]
-    public void AKeyThatOnlyARogueRecordCarriesIsRevokedWhateverTheFields()
-    {
-        var result = Load(Carrier(rogue, C), Revocation("node-x", string.Empty, string.Empty));
-        Assert.True(result.Roster.IsRevoked(key.PublicKey.KeyId));
     }
 
     private SignedRecord Carrier(IdentityPrivateKey signer, (string Node, string Mailbox, string User) fields) =>

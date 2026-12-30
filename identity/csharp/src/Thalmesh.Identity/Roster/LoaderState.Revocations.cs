@@ -55,9 +55,8 @@ internal sealed partial class LoaderState
     }
 
     /// <summary>
-    /// Applies V1-V4 to one record: signed by the root or by a root-signed admin (V1), a 16-byte key id
-    /// (V2) that is not the root's (V3), and NATS user and mailbox fields that match their token patterns
-    /// and the revoked key's node record where one is present (V4).
+    /// Applies V1-V4 to one record: signed by the root or by a root-signed admin (V1), and what it says is well
+    /// formed (V2-V4).
     /// </summary>
     private bool TryCheckRevocation(ParsedRecord p, Dictionary<KeyId, AdminKey> candidates, out CheckedRevocation revocation)
     {
@@ -76,21 +75,9 @@ internal sealed partial class LoaderState
             byAdmin = p.Signer;
         }
 
-        if (!KeyId.TryFromBytes(record.KeyId.Span, out var id))
+        if (BrokenRule(record, out var id) is { } broken)
         {
-            Reject(p, "V2", "key_id is not 16 bytes");
-            return false;
-        }
-
-        if (id == root.PublicKey.KeyId)
-        {
-            Reject(p, "V3", "the scope root cannot be revoked");
-            return false;
-        }
-
-        if (!RevocationFieldsOk(record, id, fieldAdmins))
-        {
-            Reject(p, "V4", "nats_user, mailbox or node_id do not match the revoked node");
+            Reject(p, broken.Rule, broken.Reason);
             return false;
         }
 
@@ -99,20 +86,33 @@ internal sealed partial class LoaderState
     }
 
     /// <summary>
-    /// Non-empty nats_user and mailbox match their token patterns, and when a node record signed by a
-    /// root-signed admin carries the revoked key, node_id, nats_user and mailbox equal one such record's
-    /// (empty fields are allowed: they name nothing).
+    /// V2-V4: a 16-byte key id (V2) that is not the root's (V3), and a node id, a NATS user and a mailbox that are
+    /// empty or match their token patterns (V4). Null when the record passes, with the key it revokes in
+    /// <paramref name="id"/>. It reads the record alone: no other record decides whether a revocation is well formed.
     /// </summary>
-    private bool RevocationFieldsOk(RevocationRecord record, KeyId id, Dictionary<KeyId, AdminKey> admins)
+    private (string Rule, string Reason)? BrokenRule(RevocationRecord record, out KeyId id)
     {
-        if ((record.NatsUser.Length > 0 && !TokenRules.IsValidNatsUser(record.NatsUser))
-            || (record.Mailbox.Length > 0 && !TokenRules.IsValidMailbox(record.Mailbox)))
+        if (!KeyId.TryFromBytes(record.KeyId.Span, out id))
         {
-            return false;
+            return ("V2", "key_id is not 16 bytes");
         }
 
-        var fields = CarrierFields(id, admins);
-        return fields is null || fields.Contains((record.NodeId, record.Mailbox, record.NatsUser));
+        if (id == root.PublicKey.KeyId)
+        {
+            return ("V3", "the scope root cannot be revoked");
+        }
+
+        if (record.NodeId.Length > 0 && !TokenRules.IsValidNodeId(record.NodeId))
+        {
+            return ("V4", "node_id is malformed");
+        }
+
+        if (record.NatsUser.Length > 0 && !TokenRules.IsValidNatsUser(record.NatsUser))
+        {
+            return ("V4", "nats_user is malformed");
+        }
+
+        return record.Mailbox.Length > 0 && !TokenRules.IsValidMailbox(record.Mailbox) ? ("V4", "mailbox is malformed") : null;
     }
 
     /// <summary>
@@ -138,23 +138,5 @@ internal sealed partial class LoaderState
     private static int SetFields(RevocationRecord record)
     {
         return new[] { record.NodeId, record.NatsUser, record.Mailbox }.Count(f => f.Length > 0);
-    }
-
-    // The node records carrying a key id, indexed once per load so V4 is a lookup, not a scan per revocation.
-    private IReadOnlyList<ParsedRecord> NodesWithKey(KeyId id)
-    {
-        if (nodesByKey is null)
-        {
-            nodesByKey = [];
-            foreach (var p in Of(RecordType.Node))
-            {
-                if (KeyId.TryFromBytes(((NodeRecord)p.Message).KeyId.Span, out var key))
-                {
-                    (nodesByKey.TryGetValue(key, out var list) ? list : nodesByKey[key] = []).Add(p);
-                }
-            }
-        }
-
-        return nodesByKey.TryGetValue(id, out var found) ? found : [];
     }
 }

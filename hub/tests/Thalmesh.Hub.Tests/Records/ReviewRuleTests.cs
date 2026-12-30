@@ -50,7 +50,7 @@ public sealed class ReviewRuleTests
     [Theory]
     [InlineData("node-a", "", "")]
     [InlineData("", "zan6augvpjvs42mxeb4c", "")]
-    public void AStoredRevocationWithFieldsOfAnotherNodeDoesNotCount(string node, string mailbox, string nkey)
+    public void ARevocationWithFieldsOfAnotherNodeRevokesItsOwnKeyAlone(string node, string mailbox, string nkey)
     {
         var (t, b) = Setup();
         var r = t.Admin.Sign(RecordType.Revocation, new RevocationRecord
@@ -61,8 +61,21 @@ public sealed class ReviewRuleTests
             Mailbox = mailbox,
             NatsUser = nkey,
         });
-        Assert.True(Put(b, r).V.Ok); // stored: V4 is decided at evaluation
-        Assert.NotNull(b.State.ValidNode("node-b"));
+        Assert.True(Put(b, r).V.Ok);
+        Assert.Null(b.State.ValidNode("node-b"));
+        Assert.NotNull(b.State.ValidNode("node-a"));
+    }
+
+    // The storage rule (a root-revoked key's records are refused) and evaluation see the same revocations.
+    [Fact]
+    public void ARootRevocationHoldsAtPutWhateverNodeRecordsCarryTheKey()
+    {
+        var (t, b) = Setup();
+        var key = t.Identities["node-b"];
+        Assert.True(Put(b, t.Revocation("node-b", "zan6augvpjvs42mxeb4c", "", t.Root)).V.Ok);
+        Assert.True(b.State.IsRevoked(key.KeyIdHex));
+        Assert.True(b.State.RootRevoked(key.KeyIdHex));
+        Assert.False(Put(b, t.EpochRecord("node-b", "node-b")).V.Ok);
     }
 
     [Theory]

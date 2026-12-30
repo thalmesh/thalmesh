@@ -63,9 +63,9 @@ func mustContentID(t *testing.T, name string, record proto.Message) string {
 	return id
 }
 
-// putPurge stores signerFile's revocation of key id with the mailbox that
-// hubs would purge, and returns the id it is listed by.
-func putPurge(t *testing.T, h *harness, signerFile string, id idkey.KeyID, mailbox string) string {
+// putNamingRevocation stores signerFile's revocation of key id, which names
+// mailbox, and returns the id it is listed by.
+func putNamingRevocation(t *testing.T, h *harness, signerFile string, id idkey.KeyID, mailbox string) string {
 	t.Helper()
 	k, err := idkey.LoadIdentityKey(h.path(signerFile))
 	if err != nil {
@@ -112,7 +112,7 @@ func TestAKeptNodeIsTheOneShown(t *testing.T) {
 }
 
 // The same for revocations, of a node key and of an admin: the second one of
-// the same key would purge the mailbox of an honest node.
+// the same key names the mailbox of an honest node.
 func TestAKeptRevocationIsTheOneShown(t *testing.T) {
 	for _, tc := range []struct{ target, keep, drop string }{
 		{"node", "--keep-revocation", "--drop-revocation"},
@@ -128,13 +128,13 @@ func TestAKeptRevocationIsTheOneShown(t *testing.T) {
 				k, _ := idkey.GenerateKey()
 				x = k.PublicKey().KeyID()
 			}
-			shown := putPurge(t, h, "b.key", x, "")
+			shown := putNamingRevocation(t, h, "b.key", x, "")
 			out, err := revokeAs(h, root, "root.key", b.String())
 			if err == nil || !strings.Contains(out, shown+`: node "", mailbox ""`) {
 				t.Fatalf("the revocation is not listed by its content: %v\n%s", err, out)
 			}
 			victim := "victimmailboxaaaaaaa"
-			added := putPurge(t, h, "b.key", x, victim)
+			added := putNamingRevocation(t, h, "b.key", x, victim)
 			answer := []string{tc.keep, shown, "--resign-key", h.path("c.key")}
 			_, err = revokeAs(h, root, "root.key", b.String(), answer...)
 			if err == nil || !strings.HasSuffix(err.Error(), ": "+added) {
@@ -147,13 +147,13 @@ func TestAKeptRevocationIsTheOneShown(t *testing.T) {
 			if err != nil || !strings.Contains(out, fmt.Sprintf("mailbox %q", victim)) {
 				t.Fatalf("one kept, one dropped: %v\n%s", err, out)
 			}
-			var purged []string
+			var named []string
 			r := loadDir(t, h, root)
 			for _, rv := range r.Revocations() {
-				purged = append(purged, rv.GetMailbox())
+				named = append(named, rv.GetMailbox())
 			}
-			if !r.IsRevoked(x) || strings.Contains(strings.Join(purged, " "), victim) {
-				t.Fatalf("revoked %v, mailboxes to purge %q", r.IsRevoked(x), purged)
+			if !r.IsRevoked(x) || strings.Contains(strings.Join(named, " "), victim) {
+				t.Fatalf("revoked %v, mailboxes named %q", r.IsRevoked(x), named)
 			}
 		})
 	}

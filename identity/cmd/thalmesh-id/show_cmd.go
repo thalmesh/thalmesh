@@ -47,7 +47,7 @@ func rosterShow(e env, args []string) error {
 		fmt.Fprintf(w, "claim %s %s\n", c.HostNode, describeClaim(c, true))
 	}
 	for _, rv := range r.Revocations() {
-		fmt.Fprintf(w, "revoked %x node %q %s\n", rv.GetKeyId(), rv.GetNodeId(), rv.GetReason())
+		fmt.Fprintf(w, "revoked %x, named as node %q, %s\n", rv.GetKeyId(), rv.GetNodeId(), rv.GetReason())
 	}
 	for _, x := range rejected {
 		fmt.Fprintf(w, "rejected %s: rule %s, %s\n", snap.Keys[x.Index], x.Rule, x.Reason)

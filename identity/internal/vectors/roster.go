@@ -168,6 +168,12 @@ func RosterVectors() RosterFile {
 		{"scheduler claims", schedulerClaims()},
 		{"scheduler claims in any order, 64-bit epochs, a role against no role", claimOrder()},
 		{"scheduler claims of a revoked admin and a revoked host", claimsAfterRevocation()},
+		{"a revoked key that no node record carries", revokedWithoutNodeRecord()},
+		{"revocation and node record of one key with different fields", revokedThenEnrolledOtherwise("admin-1")},
+		{"root revocation and node record of one key with different fields", revokedThenEnrolledOtherwise("root")},
+		{"revocation and node record of one key, the record by a revoked admin", revokedThenEnrolledByARevokedAdmin()},
+		{"revocation of an admin key and a node record of that key", revokedAdminSignsForItsKey()},
+		{"a revocation that names another node revokes its own key alone", revocationNamesAnotherNode()},
 	} {
 		f.Cases = append(f.Cases, buildCase(c.name, c.r))
 	}

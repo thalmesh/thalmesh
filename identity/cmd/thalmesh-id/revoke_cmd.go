@@ -138,9 +138,8 @@ func revokeNode(e env, f revokeFlags, root roster.RootKey, r *roster.Roster, sna
 }
 
 // planNodeRevocations evaluates each step without the node's current record,
-// which the caller deletes: a revocation counts only when its mailbox and NATS
-// user match a stored record of the key (V4), so an older record of the same
-// key with other values needs a revocation of its own.
+// which the caller deletes: an older record of the node on another key would
+// count then, and that key needs a revocation of its own.
 func planNodeRevocations(f revokeFlags, root roster.RootKey, n roster.NodeView, snap rosterdir.Snapshot, signer idkey.Signer, now int64) ([]write, []idkey.KeyID, error) {
 	var rest rosterdir.Snapshot
 	for i, k := range snap.Keys {
@@ -162,9 +161,7 @@ func planNodeRevocations(f revokeFlags, root roster.RootKey, n roster.NodeView, 
 			return nil, nil, fmt.Errorf("node %s would stay valid on key %s after its revocation (see roster show)", f.node, n.KeyID)
 		}
 		writes = append(writes, w)
-		if !slices.Contains(keys, n.KeyID) {
-			keys = append(keys, n.KeyID)
-		}
+		keys = append(keys, n.KeyID)
 	}
 	if _, ok := evaluate(root, snap, writes, now).Node(f.node); ok { // what hubs hold: they delete nothing
 		return nil, nil, fmt.Errorf("node %s would stay valid on the hubs after its revocation (see roster show)", f.node)

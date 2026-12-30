@@ -17,9 +17,6 @@ struct RosterLoader {
     var nodeRecords: [Parsed<TMNodeRecord>] = []
     var epochRecords: [Parsed<TMEpochKeyRecord>] = []
     var claimRecords: [Parsed<TMSchedulerClaim>] = []
-    /// The admins V4 matches node records against (set with the A2
-    /// exemption, used by the revocation pass too).
-    var fieldAdmins: [KeyID: Roster.AdminKey] = [:]
 
     init(root: RootKey, nowMs: Int64) {
         self.root = root

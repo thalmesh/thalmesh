@@ -75,7 +75,7 @@ func adminFields(p parsed) int {
 // so a new admin may reuse the NATS user of a root-revoked one without
 // taking out both (and with them the revoked admin's counting revocations).
 func (l *loader) uniqueAdminUsers(best map[idkey.KeyID]parsed) map[idkey.KeyID]adminKey {
-	rootRevoked := l.rootRevokedKeys(best)
+	rootRevoked := l.rootRevokedKeys()
 	count := map[string]int{}
 	for id, p := range best {
 		if u := p.msg.(*thalmeshv1.AdminRecord).GetNatsUser(); u != "" && !rootRevoked[id] {
@@ -238,27 +238,14 @@ func nodeClaims(n *thalmeshv1.NodeRecord) []string {
 }
 
 // rootRevokedKeys returns the key ids of counting root revocations
-// (contracts 1.4): signed by the root and passing V2-V4 (a 16-byte key id
-// that is not the root's, and fields that match their patterns and the
-// revoked node's record). best are the admin records that passed A1 and A2,
-// whose node records V4 compares against.
-func (l *loader) rootRevokedKeys(best map[idkey.KeyID]parsed) map[idkey.KeyID]bool {
-	admins := map[idkey.KeyID]adminKey{}
-	for id, p := range best {
-		a := p.msg.(*thalmeshv1.AdminRecord)
-		pub, _ := signingKey(a.GetAdminPublicKey(), a.GetKeyId())
-		admins[id] = adminKey{record: a, pub: pub}
-	}
-	// The revocation pass checks V4 against the same admin set.
-	l.fieldAdmins = admins
+// (contracts 1.4): signed by the root and well formed (V2-V4).
+func (l *loader) rootRevokedKeys() map[idkey.KeyID]bool {
 	out := map[idkey.KeyID]bool{}
 	for _, p := range l.byType[thalmeshv1.RecordType_RECORD_TYPE_REVOCATION] {
 		if !verifiedBy(p.sr, l.root.PublicKey) {
 			continue
 		}
-		rv := p.msg.(*thalmeshv1.RevocationRecord)
-		id, ok := idkey.KeyIDFromBytes(rv.GetKeyId())
-		if ok && id != l.root.PublicKey.KeyID() && l.revocationFieldsOK(rv, id, admins) {
+		if id, rule, _ := l.revokedKey(p.msg.(*thalmeshv1.RevocationRecord)); rule == "" {
 			out[id] = true
 		}
 	}

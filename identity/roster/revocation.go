@@ -68,9 +68,7 @@ func (l *loader) revocationPass(candidates map[idkey.KeyID]adminKey) {
 }
 
 // checkRevocation applies V1-V4 to one record: signed by the root or by a
-// root-signed admin (V1), a 16-byte key id (V2) that is not the root's (V3),
-// and NATS user and mailbox fields that match their token patterns and the
-// revoked key's node record where one is present (V4).
+// root-signed admin (V1), and what it says is well formed (V2-V4).
 func (l *loader) checkRevocation(p parsed, candidates map[idkey.KeyID]adminKey) (revocation, bool) {
 	rv := p.msg.(*thalmeshv1.RevocationRecord)
 	r := revocation{p: p, rv: rv, byRoot: verifiedBy(p.sr, l.root.PublicKey)}
@@ -80,53 +78,41 @@ func (l *loader) checkRevocation(p parsed, candidates map[idkey.KeyID]adminKey) 
 		l.reject(p, "V1", "not signed by the root or an admin")
 		return r, false
 	}
-	id, ok := idkey.KeyIDFromBytes(rv.GetKeyId())
-	switch {
-	case !ok:
-		l.reject(p, "V2", "key_id is not 16 bytes")
-		return r, false
-	case id == l.root.PublicKey.KeyID():
-		l.reject(p, "V3", "the scope root cannot be revoked")
-		return r, false
-	case !l.revocationFieldsOK(rv, id, l.fieldAdmins):
-		l.reject(p, "V4", "nats_user, mailbox or node_id do not match the revoked node")
+	id, rule, reason := l.revokedKey(rv)
+	if rule != "" {
+		l.reject(p, rule, "%s", reason)
 		return r, false
 	}
 	r.target = id
 	return r, true
 }
 
-// revocationFieldsOK: non-empty nats_user and mailbox match their token
-// patterns, and when a node record signed by a root-signed admin carries the
-// revoked key, node_id, nats_user and mailbox equal one such record's
-// (empty fields are allowed: they name nothing). admins is every root-signed
-// admin that passed A1 and A2's per-record checks, the same set for the
-// A2 exemption and for the revocation pass.
-func (l *loader) revocationFieldsOK(rv *thalmeshv1.RevocationRecord, id idkey.KeyID, admins map[idkey.KeyID]adminKey) bool {
-	if rv.GetNatsUser() != "" && !ValidNATSUser(rv.GetNatsUser()) || rv.GetMailbox() != "" && !ValidMailbox(rv.GetMailbox()) {
-		return false
+// revokedKey applies V2-V4: a 16-byte key id (V2) that is not the root's
+// (V3), and a node id, a NATS user and a mailbox that are empty or match
+// their token patterns (V4). It returns the revoked key, or the rule the record breaks.
+// It reads the record alone: no other record decides whether a revocation is
+// well formed.
+func (l *loader) revokedKey(rv *thalmeshv1.RevocationRecord) (id idkey.KeyID, rule, reason string) {
+	id, ok := idkey.KeyIDFromBytes(rv.GetKeyId())
+	switch {
+	case !ok:
+		return id, "V2", "key_id is not 16 bytes"
+	case id == l.root.PublicKey.KeyID():
+		return id, "V3", "the scope root cannot be revoked"
+	case rv.GetNodeId() != "" && !ValidNodeID(rv.GetNodeId()):
+		return id, "V4", "node_id is malformed"
+	case rv.GetNatsUser() != "" && !ValidNATSUser(rv.GetNatsUser()):
+		return id, "V4", "nats_user is malformed"
+	case rv.GetMailbox() != "" && !ValidMailbox(rv.GetMailbox()):
+		return id, "V4", "mailbox is malformed"
 	}
-	matched, seen := false, false
-	for _, p := range l.byType[thalmeshv1.RecordType_RECORD_TYPE_NODE] {
-		n := p.msg.(*thalmeshv1.NodeRecord)
-		signer, ok := admins[p.signer]
-		nid, nidOK := idkey.KeyIDFromBytes(n.GetKeyId())
-		if !nidOK || nid != id || !ok || !verifiedBy(p.sr, signer.pub) {
-			continue
-		}
-		seen = true
-		matched = matched || sameOrEmpty(rv.GetNodeId(), n.GetNodeId()) &&
-			sameOrEmpty(rv.GetNatsUser(), n.GetNatsUser()) && sameOrEmpty(rv.GetMailbox(), n.GetMailbox())
-	}
-	return !seen || matched
+	return id, "", ""
 }
 
-func sameOrEmpty(field, want string) bool { return field == "" || field == want }
-
 // better picks deterministically among valid revocations of the same key,
-// so every reader shows the hubs the same NATS user and mailbox: a
-// root-signed one first, then the one with more of node_id, nats_user and
-// mailbox set, then the smaller record bytes.
+// so every reader shows the same one: a root-signed one first, then the one
+// with more of node_id, nats_user and mailbox set, then the smaller record
+// bytes.
 func better(a, b revocation) bool {
 	if a.byRoot != b.byRoot {
 		return a.byRoot

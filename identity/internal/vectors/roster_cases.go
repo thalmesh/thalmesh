@@ -44,9 +44,11 @@ func everyRule() *recs {
 	r.bad("E3", epochRecord("node-b", EpochKey("node-b-3", Now+2*60_000+1)))
 	rootID := keyID(root)
 	r.bad("V3", sign(admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, &thalmeshv1.RevocationRecord{Scope: Scope, KeyId: rootID}))
-	wrongMailbox := &thalmeshv1.RevocationRecord{Scope: Scope, KeyId: keyID(Key("node-b")), NodeId: "node-b",
-		Mailbox: node("node-a", 0).GetMailbox()}
-	r.bad("V4", sign(admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, wrongMailbox))
+	malformedMailbox := &thalmeshv1.RevocationRecord{Scope: Scope, KeyId: keyID(Key("node-b")), NodeId: "node-b",
+		Mailbox: "Not-A-Mailbox"}
+	r.bad("V4", sign(admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, malformedMailbox))
+	malformedNode := &thalmeshv1.RevocationRecord{Scope: Scope, KeyId: keyID(Key("node-b")), NodeId: "Not A Node"}
+	r.bad("V4", sign(admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, malformedNode))
 	wildcard := &thalmeshv1.RevocationRecord{Scope: Scope, KeyId: keyID(Key("node-b")), NatsUser: "*"}
 	r.bad("V4", sign(admin, thalmeshv1.RecordType_RECORD_TYPE_REVOCATION, wildcard))
 	r.bad("N1", sign(root, thalmeshv1.RecordType_RECORD_TYPE_NODE, node("node-r", Now)))
@@ -232,8 +234,8 @@ func severalRevocations() *recs {
 }
 
 // malformedKeyID: an admin-signed node record whose key_id is not 16 bytes
-// (rejected, N2) does not take part in the V4 field check: a revocation of
-// the all-zero key id with a NATS user of its own is valid.
+// is rejected (N2), and next to it a revocation of the all-zero key id with
+// a NATS user of its own is valid.
 func malformedKeyID() *recs {
 	admin := Key("admin-1")
 	r := base()

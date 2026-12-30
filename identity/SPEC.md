@@ -105,12 +105,15 @@ Revocation records:
 - **V2** `key_id` is 16 bytes.
 - **V3** `key_id` is not the root's: the root cannot be revoked (a new root
   is a new scope).
-- **V4** a non-empty `nats_user` matches `^U[A-Z2-7]{55}$` and a non-empty
-  `mailbox` matches `^[a-z0-9]{12,40}$` (no wildcards); and when node
-  records signed by a root-signed admin carry the revoked key, the
-  non-empty `node_id`, `nats_user` and `mailbox` equal those of one of
-  them (node records whose `key_id` is not 16 bytes take no part). Hubs
-  drop users and purge mailboxes only from these checked fields.
+- **V4** a non-empty `node_id` matches `[a-z0-9][a-z0-9-]{0,31}`, a non-empty
+  `nats_user` matches `^U[A-Z2-7]{55}$` and a non-empty `mailbox` matches
+  `^[a-z0-9]{12,40}$` (no wildcards).
+- V2 to V4 read the record alone, and V1 only who signed it: no node record
+  decides whether a revocation counts. `node_id`, `nats_user` and `mailbox`
+  are what the signer says, compared with nothing. A reader may show them,
+  and an approver refuses a new device with the `nats_user` or `mailbox` that
+  the shown revocation names (section 5), but nobody drops a user or mail
+  because of them.
 - When several valid revocations name the same key, the roster shows one,
   chosen the same way everywhere: a root-signed one first, then the one with
   more of `node_id`, `nats_user` and `mailbox` set, then the smaller record
@@ -191,9 +194,8 @@ output with `VerifyLease`.
 4), `Nodes()`, `CurrentEpochKey(node)`, `Hubs()` (the scope record's hubs
 that are valid nodes, in its order), `HoldersAllowed(role)`,
 `IsAdmin(key_id)`, `IsRevoked(key_id)`, `Claim(node)` and `Claims()` (the
-scheduler claim of a host: role, epoch, conflict), and `Revocations()` (with the
-revoked node's `nats_user` and `mailbox`, so hubs can drop its NATS user,
-consumer and mail after its node record is gone).
+scheduler claim of a host: role, epoch, conflict), and `Revocations()` (one
+record per revoked key, with what its signer says about the node, V4).
 
 ## 3. Epoch keys
 
@@ -226,8 +228,9 @@ epoch keys fail E1, `ByKeyID` no longer finds it (receivers drop its
 envelopes, rule 4), and senders find no current epoch key for it. A revoked
 admin key fails A3 and everything it signed fails N1. NATS (contracts,
 change C1): hubs serve static nkey users rendered from the valid node
-records, so a revocation removes the user at the next config render;
-`Revocations()` gives the hub the user and mailbox to drop.
+records, so a revocation removes the user at the next config render. Which
+mail a hub drops follows from the revoked key and the node records that
+carry it, never from what the revocation names (contracts 3.3).
 
 ## 5. Pairing (contracts 1.7)
 

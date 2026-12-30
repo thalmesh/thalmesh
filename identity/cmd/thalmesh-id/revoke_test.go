@@ -281,7 +281,7 @@ func TestRevokeNode(t *testing.T) {
 	h.must("", "roster", "revoke", "--offline-i-know", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
 		"--signer-key", h.path("admin.key"), "--node", "node-b", "--reason", "lost")
 	show := h.must("", "roster", "show", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root)
-	if strings.Contains(show, "node node-b") || !strings.Contains(show, `node "node-b" REVOCATION_REASON_LOST`) {
+	if strings.Contains(show, "node node-b") || !strings.Contains(show, `named as node "node-b", REVOCATION_REASON_LOST`) {
 		t.Fatalf("after revoke:\n%s", show)
 	}
 }

@@ -86,7 +86,7 @@ internal sealed partial class LoaderState
     /// Admins the root has revoked do not count and are not refused for sharing.</summary>
     private Dictionary<KeyId, AdminKey> UniqueAdminUsers(Dictionary<KeyId, ParsedRecord> best)
     {
-        var rootRevoked = RootRevokedKeys(best);
+        var rootRevoked = RootRevokedKeys();
         var count = new Dictionary<string, int>();
         foreach (var (id, p) in best)
         {
@@ -114,31 +114,13 @@ internal sealed partial class LoaderState
         return candidates;
     }
 
-    /// <summary>
-    /// Key ids of counting root revocations (contracts 1.4): signed by the root and passing V2-V4 (a 16-byte key
-    /// id that is not the root's, fields matching their patterns and the revoked node's record). V4 compares
-    /// against node records signed by the admins in <paramref name="best"/>.
-    /// </summary>
-    private HashSet<KeyId> RootRevokedKeys(Dictionary<KeyId, ParsedRecord> best)
+    /// <summary>Key ids of counting root revocations (contracts 1.4): signed by the root and well formed (V2-V4).</summary>
+    private HashSet<KeyId> RootRevokedKeys()
     {
-        var admins = new Dictionary<KeyId, AdminKey>();
-        foreach (var (id, p) in best)
-        {
-            var a = (AdminRecord)p.Message;
-            RecordFields.TrySigningKey(a.AdminPublicKey.Span, a.KeyId.Span, out var key);
-            admins[id] = new AdminKey(a, key);
-        }
-
-        // The revocation pass checks V4 against the same admin set.
-        fieldAdmins = admins;
         var revoked = new HashSet<KeyId>();
         foreach (var p in Of(RecordType.Revocation))
         {
-            var record = (RevocationRecord)p.Message;
-            if (p.SignedBy(root.PublicKey)
-                && KeyId.TryFromBytes(record.KeyId.Span, out var id)
-                && id != root.PublicKey.KeyId
-                && RevocationFieldsOk(record, id, admins))
+            if (p.SignedBy(root.PublicKey) && BrokenRule((RevocationRecord)p.Message, out var id) is null)
             {
                 revoked.Add(id);
             }

@@ -11,10 +11,6 @@ internal sealed partial class LoaderState
     private readonly RootKey root;
     private readonly long nowMs;
     private readonly Dictionary<RecordType, List<ParsedRecord>> byType = [];
-    private Dictionary<KeyId, List<ParsedRecord>>? nodesByKey;
-
-    // The admins V4 matches node records against (set with the A2 exemption).
-    private Dictionary<KeyId, AdminKey> fieldAdmins = [];
 
     internal LoaderState(RootKey root, long nowMs)
     {
