@@ -49,7 +49,7 @@ func TestNodeRestoredByDroppingRevocationIsNotLost(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "node n") {
 		t.Fatalf("expected the revive refusal for n: %v", err)
 	}
-	_, err = revokeAs(h, root, "root.key", a.String(), "--resign-key", h.path("c.key"), "--keep-node", "n", "--drop-all-revocations")
+	_, err = revokeAs(h, root, "root.key", a.String(), "--resign-key", h.path("c.key"), "--keep-node", shownID(t, h, "a.key", "n"), "--drop-all-revocations")
 	if err != nil && strings.Contains(err.Error(), "not restorable here") {
 		t.Fatalf("--keep-node n refused as lost: %v", err)
 	}

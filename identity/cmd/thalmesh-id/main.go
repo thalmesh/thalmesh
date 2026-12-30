@@ -23,11 +23,11 @@ const usage = `usage: thalmesh-id <command> [flags]
   roster set-hubs --dir D --scope S --root-key K --hub ID...
   roster revoke --dir D --scope S --root-pub HEX --signer-key K (--node ID | --admin KEYID)
                 [--reason lost|retired|compromised] [--resign-key A]
-                [--keep KEYID]... [--drop KEYID]... [--keep-all | --drop-all]
-                [--keep-node ID]... [--drop-node ID]... [--keep-all-nodes | --drop-all-nodes]
-                [--keep-revocation KEYID]... [--drop-revocation KEYID]... [--keep-all-revocations | --drop-all-revocations]
-                (careful: --keep-all-nodes and --keep-all-revocations also keep what the revoked admin added after you saw the list)
+                [--keep KEYID@HASH]... [--drop KEYID@HASH]... [--drop-all]
+                [--keep-node ID@HASH]... [--drop-node ID@HASH]... [--drop-all-nodes]
+                [--keep-revocation KEYID@HASH]... [--drop-revocation KEYID@HASH]... [--drop-all-revocations]
                 [--keep-claim HOST=ROLE@EPOCH]... [--drop-claim HOST=ROLE@EPOCH]... [--drop-all-claims]
+                (a run with a decision missing changes nothing and lists the records to keep or drop, with their ids)
                 [--allow-revive ID]... [--nats-seed FILE] [--ca FILE] [--offline-i-know]
   roster claim --dir D --scope S --root-pub HEX --admin-key A --host ID (--scheduler ROLE | --no-scheduler)
                 [--nats-seed FILE] [--ca FILE] [--offline-i-know] [--high-epoch-i-know]

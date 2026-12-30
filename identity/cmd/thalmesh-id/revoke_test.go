@@ -23,7 +23,7 @@ func TestRevokeAdminResigns(t *testing.T) {
 		t.Fatal("admin revoked without --resign-key")
 	}
 	h.must("", "roster", "revoke", "--offline-i-know", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
-		"--signer-key", h.path("root.key"), "--admin", adminID, "--resign-key", h.path("admin2.key"), "--keep-all-nodes")
+		"--signer-key", h.path("root.key"), "--admin", adminID, "--resign-key", h.path("admin2.key"), "--keep-node", shownID(t, h, "admin.key", "hub-a"))
 	show := h.must("", "roster", "show", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root)
 	if !strings.Contains(show, "node hub-a") || strings.Contains(show, "rejected node.") {
 		t.Fatalf("hub-a lost with its admin:\n%s", show)
@@ -41,14 +41,16 @@ func TestRevokedAdminsNodeRevocationSurvives(t *testing.T) {
 		t.Fatal(err)
 	}
 	addAdmin(t, h, "admin2.key")
+	n, _ := loadDir(t, h, root).Node("node-b")
 	h.must("", "roster", "revoke", "--offline-i-know", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
 		"--signer-key", h.path("admin.key"), "--node", "node-b")
 	args := []string{"roster", "revoke", "--offline-i-know", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
-		"--signer-key", h.path("root.key"), "--admin", keyIDOf(t, h, "admin.key"), "--resign-key", h.path("admin2.key"), "--keep-all-nodes"}
+		"--signer-key", h.path("root.key"), "--admin", keyIDOf(t, h, "admin.key"), "--resign-key", h.path("admin2.key"),
+		"--keep-node", shownID(t, h, "admin.key", "hub-a")}
 	if _, err := h.run("", args...); err == nil || !strings.Contains(err.Error(), "--keep-revocation") {
 		t.Fatalf("revoked without a decision on its node revocations: %v", err)
 	}
-	h.must("", append(args, "--keep-all-revocations")...)
+	h.must("", append(args, "--keep-revocation", shownID(t, h, "admin.key", n.KeyID.String()))...)
 	show := h.must("", "roster", "show", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root)
 	if strings.Contains(show, "node node-b") || !strings.Contains(show, `node "node-b"`) || !strings.Contains(show, "node hub-a") {
 		t.Fatalf("node-b resurrected or hub-a lost:\n%s", show)
@@ -67,7 +69,8 @@ func TestRevokeAdminRerunAfterStop(t *testing.T) {
 	r, _, snap, _ := d.Load(rk, h.now.UnixMilli())
 	k1, _ := idkey.ParseKeyID(keyIDOf(t, h, "admin.key"))
 	rootSigner, _ := idkey.LoadIdentityKey(h.path("root.key"))
-	f := revokeFlags{scope: "scope-a", reason: "retired", resignKey: h.path("admin2.key"), keepAllNodes: true}
+	f := revokeFlags{scope: "scope-a", reason: "retired", resignKey: h.path("admin2.key"),
+		keepNode: multi{shownID(t, h, "admin.key", "hub-a")}}
 	plan, err := planAdminRevocation(f, rk, r, snap, k1, rootSigner, h.now.UnixMilli())
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +81,7 @@ func TestRevokeAdminRerunAfterStop(t *testing.T) {
 		}
 	}
 	h.must("", "roster", "revoke", "--offline-i-know", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
-		"--signer-key", h.path("root.key"), "--admin", k1.String(), "--resign-key", h.path("admin2.key"), "--keep-all-nodes")
+		"--signer-key", h.path("root.key"), "--admin", k1.String())
 	if show := h.must("", "roster", "show", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root); !strings.Contains(show, "node hub-a") {
 		t.Fatalf("hub-a lost:\n%s", show)
 	}
@@ -101,7 +104,7 @@ func TestRootRetiringARevokerNeedsADecision(t *testing.T) {
 			if _, err := h.run("", retire...); err == nil || !strings.Contains(err.Error(), c.String()) {
 				t.Fatalf("no decision accepted: %v", err)
 			}
-			args := append(retire, "--"+decision, c.String())
+			args := append(retire, "--"+decision, shownID(t, h, "b.key", c.String()))
 			if decision == "drop" { // C comes back: that must be named
 				args = append(args, "--allow-revive", c.String())
 			}
@@ -179,14 +182,15 @@ func TestKeepThatRevivesIsRefused(t *testing.T) {
 	if _, err := revokeAs(h, root, "b.key", c.String()); err != nil {
 		t.Fatal(err)
 	}
-	_, err := revokeAs(h, root, "root.key", b.String(), "--keep", c.String())
+	keep := shownID(t, h, "b.key", c.String())
+	_, err := revokeAs(h, root, "root.key", b.String(), "--keep", keep)
 	if err == nil || !strings.Contains(err.Error(), d.String()) {
 		t.Fatalf("revival of D not refused: %v", err)
 	}
 	if r := loadDir(t, h, root); !r.IsAdmin(b) || r.IsAdmin(d) {
 		t.Fatal("a refused run wrote something")
 	}
-	if _, err := revokeAs(h, root, "root.key", b.String(), "--keep", c.String(), "--allow-revive", d.String()); err != nil {
+	if _, err := revokeAs(h, root, "root.key", b.String(), "--keep", keep, "--allow-revive", d.String()); err != nil {
 		t.Fatal(err)
 	}
 	if r := loadDir(t, h, root); r.IsAdmin(b) || r.IsAdmin(c) || !r.IsAdmin(d) {
@@ -208,7 +212,8 @@ func TestDropAfterStoppedKeepIsRefused(t *testing.T) {
 	dd := rosterdir.Dir{Path: h.path("roster")}
 	r, _, snap, _ := dd.Load(rk, h.now.UnixMilli())
 	rootSigner, _ := idkey.LoadIdentityKey(h.path("root.key"))
-	plan, err := planAdminRevocation(revokeFlags{scope: "scope-a", reason: "retired", keep: multi{c.String()}},
+	shown := shownID(t, h, "b.key", c.String())
+	plan, err := planAdminRevocation(revokeFlags{scope: "scope-a", reason: "retired", keep: multi{shown}},
 		rk, r, snap, b, rootSigner, h.now.UnixMilli())
 	if err != nil {
 		t.Fatal(err)
@@ -218,11 +223,11 @@ func TestDropAfterStoppedKeepIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err = revokeAs(h, root, "root.key", b.String(), "--drop", c.String(), "--allow-revive", c.String())
+	_, err = revokeAs(h, root, "root.key", b.String(), "--drop", shown, "--allow-revive", c.String())
 	if err == nil || !strings.Contains(err.Error(), "the root already revoked") {
 		t.Fatalf("--drop after a stored keep: %v", err)
 	}
-	out, err := revokeAs(h, root, "root.key", b.String(), "--keep", c.String())
+	out, err := revokeAs(h, root, "root.key", b.String(), "--keep", shown)
 	if err != nil || !strings.Contains(out, "already revoked by the root") {
 		t.Fatalf("rerun with --keep: %v %q", err, out)
 	}
@@ -253,7 +258,7 @@ func TestRecoveryKeepsOnlyChosenNodes(t *testing.T) {
 		t.Fatal("revocation without node decisions accepted")
 	}
 	if _, err := revokeAs(h, root, "root.key", bid, "--reason", "compromised", "--resign-key", h.path("c.key"),
-		"--keep-node", "honest", "--drop-node", "rogue"); err != nil {
+		"--keep-node", shownID(t, h, "b.key", "honest"), "--drop-node", shownID(t, h, "b.key", "rogue")); err != nil {
 		t.Fatal(err)
 	}
 	r := loadDir(t, h, root)

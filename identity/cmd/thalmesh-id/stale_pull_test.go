@@ -15,8 +15,8 @@ import (
 
 // A hub (lagging or hostile) still serves admin B's superseded NodeRecord
 // for node "n" after admin C re-enrolled "n" with a new key. The pull must
-// not let --keep-all-nodes re-sign B's old record over node.n and revert
-// the re-enrolment to the old key.
+// not let --keep-node re-sign B's old record over node.n and revert the
+// re-enrolment to the old key.
 func TestPulledStaleNodeRecordIsNotKept(t *testing.T) { pulledStale(t, false) }
 
 // The same with the old key revoked by C, as approve --re-enrol writes it.
@@ -40,6 +40,7 @@ func pulledStale(t *testing.T, withRevocation bool) {
 		return kid
 	}
 	oldKey := put("b.key", 1, "O")
+	stale := shownID(t, h, "b.key", "n")
 	copyDir(t, h.path("roster"), h.path("hub")) // the hub keeps B's record
 	newKey := put("c.key", 2, "N")              // C re-enrols n (old key lost)
 	if withRevocation {
@@ -53,17 +54,20 @@ func pulledStale(t *testing.T, withRevocation bool) {
 		t.Fatal("setup: n is not on its new key")
 	}
 	h.hubs = fakeHubs{"hub-a": h.path("hub")}
-	out, err := h.run("", "roster", "revoke", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
+	args := []string{"roster", "revoke", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
 		"--signer-key", h.path("root.key"), "--admin", keyIDOf(t, h, "b.key"), "--resign-key", h.path("c.key"),
-		"--reason", "retired", "--keep-all-nodes")
-	t.Logf("err=%v out=%s", err, out)
-	if n, ok := loadDir(t, h, root).Node("n"); ok && n.KeyID == oldKey {
-		t.Fatalf("node n reverted to its superseded key %s (was %s) after keeping B's nodes", oldKey, newKey)
+		"--reason", "retired"}
+	if _, err := h.run("", append(args, "--keep-node", stale)...); err == nil || !strings.Contains(err.Error(), "enrolled no node") {
+		t.Fatalf("--keep-node of a superseded record: %v", err)
+	}
+	h.must("", args...)
+	if n, ok := loadDir(t, h, root).Node("n"); !ok || n.KeyID != newKey {
+		t.Fatalf("node n left its key %s (superseded: %s)", newKey, oldKey)
 	}
 }
 
 // The admin revoked node-b (lost), and hub-a still serves node.node-b. The
-// root then revokes the admin keeping all nodes and dropping its
+// root then revokes the admin keeping its valid node and dropping its
 // revocations: node-b's key must not come back unnamed.
 func TestPulledRevokedNodeIsNotRevived(t *testing.T) {
 	h, root := withHub(t)
@@ -80,7 +84,7 @@ func TestPulledRevokedNodeIsNotRevived(t *testing.T) {
 	h.hubs = fakeHubs{"hub-a": h.path("hub")}
 	h.must("", "roster", "revoke", "--dir", h.path("roster"), "--scope", "scope-a", "--root-pub", root,
 		"--signer-key", h.path("root.key"), "--admin", keyIDOf(t, h, "admin.key"), "--resign-key", h.path("admin2.key"),
-		"--keep-all-nodes", "--drop-all-revocations")
+		"--keep-node", shownID(t, h, "admin.key", "hub-a"), "--drop-all-revocations")
 	r := loadDir(t, h, root)
 	if _, ok := r.Node("node-b"); ok {
 		t.Fatal("node-b's revoked key came back")
