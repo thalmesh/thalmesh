@@ -232,7 +232,7 @@ jobs:
       - uses: ./.github/actions/xcode
       - name: identity tests
         if: needs.changes.outputs.identity-swift == 'true'
-        run: swift test --filter ThalmeshIdentityTests
+        run: .github/scripts/swift-test.sh ThalmeshIdentityTests
       - name: nats-server
         if: needs.changes.outputs.client-swift == 'true'
         run: client/swift/scripts/fetch-nats-server.sh
@@ -240,7 +240,7 @@ jobs:
         if: needs.changes.outputs.client-swift == 'true'
         env:
           THALMESH_REQUIRE_NATS: "1"
-        run: swift test --filter ThalmeshClientTests
+        run: .github/scripts/swift-test.sh ThalmeshClientTests
 
   gate:
     needs: [changes, identity-go, identity-csharp, swift, agent, hub, testbed-vet, scenarios]
