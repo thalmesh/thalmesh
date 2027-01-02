@@ -50,6 +50,9 @@ type Options struct {
 	// Address is the IP address of this machine on which the hubs listen for leaves and WebSockets, so that another
 	// machine can reach them. Without it: 127.0.0.1.
 	Address string
+	// Advertise is the address that the hubs tell nodes to dial, for a node that reaches them through a relay on its
+	// own loopback. Without it: the address the hubs listen on.
+	Advertise string
 }
 
 // Start sets a scope up in the order an operator does: enrol the hubs and start them, enrol the nodes and the app and
@@ -97,6 +100,7 @@ func (b *Bed) startHubs() error {
 		if b.Hubs[id], err = newHub(id, filepath.Join(b.Dir, id), b.opts.address(), b.certs, hubPorts); err != nil {
 			return err
 		}
+		b.Hubs[id].advertise = b.opts.Advertise
 		members = append(members, b.Hubs[id].Member)
 	}
 	if err := b.Scope.EnrolHubs(members); err != nil {

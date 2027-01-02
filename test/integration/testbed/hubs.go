@@ -1,6 +1,7 @@
 package testbed
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -23,6 +24,7 @@ type Hub struct {
 	service, state, system    NKey
 	certs                     Certs
 	address                   string // where leaves and WebSockets are served
+	advertise                 string // Options.Advertise
 }
 
 func newHub(id, dir, address string, certs Certs, ports []int) (*Hub, error) {
@@ -89,7 +91,7 @@ func (h *Hub) settings(scope string) map[string]any {
 		"listen":         addr(h.Listen),
 		"monitor":        addr(h.Monitor),
 		"leaf_listen":    h.served(h.Leaf),
-		"leaf_advertise": h.served(h.Leaf),
+		"leaf_advertise": cmp.Or(h.advertise, h.served(h.Leaf)),
 		"websocket":      map[string]any{"listen": h.served(h.WS)},
 		"tls":            map[string]any{"cert": h.certs.Cert, "key": h.certs.Key},
 		"store_dir":      h.path("js"),
