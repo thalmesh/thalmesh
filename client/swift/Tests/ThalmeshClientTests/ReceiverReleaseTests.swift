@@ -137,6 +137,20 @@ final class ReceiverReleaseTests: XCTestCase {
         XCTAssertEqual(h.sink.seqs, [1, 2])
     }
 
+    func testAFailedDeliveryIsHandedOverAgainAfterARestart() async throws {
+        let h = try ReceiverHarness()
+        h.sink.fail(next: 1)
+        let first = try await h.send(h.ordered(1))
+        XCTAssertEqual(first.result, .delivered, "filed durably, so it is acked")
+        _ = try await h.send(h.ordered(2))
+        XCTAssertEqual(h.sink.seqs, [2], "the lane is not held")
+        let counts = await h.receiver.counts
+        XCTAssertEqual(counts["deliver.failed"], 1)
+        let restarted = try h.restart()
+        await restarted.restore(now: t0)
+        XCTAssertEqual(h.sink.seqs, [2, 1])
+    }
+
     func testALoadOfAMissingBodyIsCounted() async throws {
         let h = try ReceiverHarness()
         let held = try h.fixture.seal(h.ordered(2))
