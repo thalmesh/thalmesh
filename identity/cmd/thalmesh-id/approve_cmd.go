@@ -187,6 +187,9 @@ func enrol(e env, f approveFlags, root roster.RootKey, q *thalmeshv1.JoinRequest
 	if err != nil {
 		return nil, err
 	}
+	if err := mustRead(snap); err != nil {
+		return nil, err
+	}
 	if !r.IsAdmin(admin.PublicKey().KeyID()) {
 		return nil, errors.New("--admin-key is not a valid admin of this scope")
 	}

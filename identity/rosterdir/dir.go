@@ -64,6 +64,10 @@ func RevokedPrefix(id, signer idkey.KeyID) string {
 	return "revoked." + id.String() + "." + signer.String() + "."
 }
 
+// syncDir makes a rename or removal last through a power cut; a test sees the
+// calls.
+var syncDir = idkey.SyncDir
+
 func validKey(k string) bool { return k != "" && !strings.ContainsAny(k, "/\\") && k[0] != '.' }
 
 // Put writes a record under key, atomically.
@@ -94,7 +98,10 @@ func (d Dir) Put(key string, sr *thalmeshv1.SignedRecord) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(d.Path, key))
+	if err := os.Rename(tmp.Name(), filepath.Join(d.Path, key)); err != nil {
+		return err
+	}
+	return syncDir(d.Path)
 }
 
 // Get reads the record under key.
@@ -123,7 +130,10 @@ func (d Dir) Delete(key string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return syncDir(d.Path)
 }
 
 // DeletePrefix removes every record whose key starts with prefix (not

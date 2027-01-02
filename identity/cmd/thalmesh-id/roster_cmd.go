@@ -103,6 +103,19 @@ func holdsScope(snap rosterdir.Snapshot) (string, bool) {
 	return "", false
 }
 
+// mustRead refuses to decide around a file that does not parse and may be the
+// scope record or a revocation: what is left would give an older scope version,
+// or a revoked key as valid. Revoking a node does not ask, so that stays
+// possible.
+func mustRead(snap rosterdir.Snapshot) error {
+	for _, k := range snap.Unreadable {
+		if k == rosterdir.ScopeKey() || strings.HasPrefix(k, rosterdir.ScopeKey()+".") || strings.HasPrefix(k, "revoked.") {
+			return fmt.Errorf("the roster file %s does not parse: restore it first", k)
+		}
+	}
+	return nil
+}
+
 func rosterAddAdmin(e env, args []string) error {
 	f, root, err := parseRootSigned("roster add-admin", args, true)
 	if err != nil {
@@ -118,8 +131,11 @@ func rosterSetHubs(e env, args []string) error {
 		return err
 	}
 	d := rosterdir.Dir{Path: f.dir}
-	r, _, _, err := d.Load(roster.RootKey{Scope: f.scope, PublicKey: root.PublicKey()}, e.now().UnixMilli())
+	r, _, snap, err := d.Load(roster.RootKey{Scope: f.scope, PublicKey: root.PublicKey()}, e.now().UnixMilli())
 	if err != nil {
+		return err
+	}
+	if err := mustRead(snap); err != nil {
 		return err
 	}
 	version := r.ScopeRecord().GetVersion() + 1

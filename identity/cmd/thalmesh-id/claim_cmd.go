@@ -78,6 +78,9 @@ func rosterClaim(e env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := mustRead(snap); err != nil {
+		return err
+	}
 	if !r.IsAdmin(admin.PublicKey().KeyID()) {
 		return errors.New("--admin-key is not a valid admin")
 	}

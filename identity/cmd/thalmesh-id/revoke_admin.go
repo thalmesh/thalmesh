@@ -67,6 +67,9 @@ func revokeAdmin(e env, f revokeFlags, root roster.RootKey, d rosterdir.Dir, sig
 	if err != nil {
 		return err
 	}
+	if err := mustRead(snap); err != nil {
+		return err
+	}
 	p := &planner{e: e, f: f, root: root, r: r, snap: snap, id: id, signer: signer, now: now,
 		byRoot: signer.PublicKey().KeyID() == root.PublicKey.KeyID()}
 	if !r.IsAdmin(id) && !(p.byRoot && r.IsKnownAdmin(id)) {
