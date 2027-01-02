@@ -237,6 +237,12 @@ public sealed partial class OutboxSender(
             await idempotency.ForgetAsync(entry.Scope, hash, Convert.FromHexString(entry.Id), ct);
         }
 
+        // An acked message keeps its key, also when the send that filed it never got to write it (a lost store reply).
+        if (phase is DeliveryPhase.Acked && entry.IdemHash is { } acked && idempotency is not null)
+        {
+            await idempotency.KeepAsync(entry.Scope, acked, Convert.FromHexString(entry.Id), entry.Seq, ct);
+        }
+
         await store.RemoveAsync(entry.Key, ct);
         cache.Remove(entry.Key);
         kick.Remove(entry.Key);
