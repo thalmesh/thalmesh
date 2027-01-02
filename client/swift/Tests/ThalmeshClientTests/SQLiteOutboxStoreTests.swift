@@ -1,3 +1,4 @@
+import ThalmeshMessaging
 import XCTest
 
 @testable import ThalmeshClient
@@ -73,8 +74,28 @@ final class SQLiteOutboxStoreTests: XCTestCase {
         let moved = try XCTUnwrap(store.recoveredFrom)
         XCTAssertEqual(moved.lastPathComponent, "outbox.sqlite.corrupt-5000")
         XCTAssertTrue(FileManager.default.fileExists(atPath: moved.path))
-        let seq = try await store.nextSeq(scope: "scope-a", lane: "chat")
-        XCTAssertEqual(seq, 1)
+    }
+
+    /// The receiver keeps each lane's floor and drops a seq at or below it, so a store that starts over must not.
+    func testAfterARecoveryTheSeqsGoOnAboveWhatTheLostFileHadUsed() async throws {
+        let url = try file()
+        let first = try SQLiteOutboxStore(url: url)
+        var used: UInt64 = 0
+        for _ in 0..<3 {
+            used = try await first.nextSeq(scope: "scope-a", lane: "chat")
+        }
+        await first.close()
+        try Data("this is not a database, but long enough to be read as a header".utf8).write(to: url)
+        let second = try SQLiteOutboxStore.openRecovering(url: url, clock: { Date(timeIntervalSince1970: 5) })
+        let next = try await second.nextSeq(scope: "scope-a", lane: "chat")
+        await second.close()
+        let third = try SQLiteOutboxStore(url: url)
+        let after = try await third.nextSeq(scope: "scope-a", lane: "chat")
+        let newLane = try await third.nextSeq(scope: "scope-a", lane: "files")
+
+        var receiver = TMLaneTracker(floor: used)
+        XCTAssertNil(receiver.offer(seq: next, deadline: .max, now: 0).reject)
+        XCTAssertEqual([next, after, newLane], [5001, 5002, 5001])
     }
 
     func testADatabaseFromANewerVersionIsRefusedAndLeftAlone() async throws {
