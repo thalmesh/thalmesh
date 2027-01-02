@@ -36,7 +36,7 @@ public sealed class SendService(EnvelopeFactory factory, OutboxSender outbox, Id
                 return reply;
             }
 
-            if (!await outbox.AddAsync(entry with { IdemHash = hash }, ct))
+            if (!await AddAsync(entry with { IdemHash = hash }, ct))
             {
                 return SendReply.Reject("envelope id collision");
             }
@@ -61,6 +61,20 @@ public sealed class SendService(EnvelopeFactory factory, OutboxSender outbox, Id
         finally
         {
             gate.Release();
+        }
+    }
+
+    // A failed add may still have filed the entry: the next request puts its key back first, so a repeat finds it.
+    private async Task<bool> AddAsync(OutboxEntry entry, CancellationToken ct)
+    {
+        try
+        {
+            return await outbox.AddAsync(entry, ct);
+        }
+        catch
+        {
+            rebuilt = false;
+            throw;
         }
     }
 

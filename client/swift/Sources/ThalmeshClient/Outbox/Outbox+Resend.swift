@@ -18,7 +18,7 @@ extension Outbox {
             }
         }
         try await publishInLaneOrder(live, now: now) { entry in
-            !entry.once && now >= entry.lastSent + entry.interval
+            !entry.once && hasElapsed(entry.interval, since: entry.lastSent, now: now)
                 ? .backOff(observed: entry.lastSent, cap: Self.maxInterval) : nil
         }
     }

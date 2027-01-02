@@ -183,8 +183,11 @@ func enrol(e env, f approveFlags, root roster.RootKey, q *thalmeshv1.JoinRequest
 	}
 	d := rosterdir.Dir{Path: f.dir}
 	now := e.now().UnixMilli()
-	r, _, snap, err := d.Load(root, now)
+	r, rejected, snap, err := d.Load(root, now)
 	if err != nil {
+		return nil, err
+	}
+	if err := mustRead(snap, rejected); err != nil {
 		return nil, err
 	}
 	if !r.IsAdmin(admin.PublicKey().KeyID()) {

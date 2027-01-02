@@ -16,6 +16,9 @@ internal sealed class FlakyBucket : IKvBucket
 
     public int CancelAtPut { get; set; }
 
+    /// <summary>This many creates store their value and then throw: the reply of the store got lost.</summary>
+    public int LoseCreateReplies { get; set; }
+
     public List<string> Puts { get; } = [];
 
     public string Name => inner.Name;
@@ -39,7 +42,17 @@ internal sealed class FlakyBucket : IKvBucket
         return inner.PutAsync(key, value, ct);
     }
 
-    public Task<ulong?> CreateAsync(string key, byte[] value, CancellationToken ct = default) => inner.CreateAsync(key, value, ct);
+    public async Task<ulong?> CreateAsync(string key, byte[] value, CancellationToken ct = default)
+    {
+        var revision = await inner.CreateAsync(key, value, ct);
+        if (LoseCreateReplies > 0)
+        {
+            LoseCreateReplies--;
+            throw new IOException("no reply from the store");
+        }
+
+        return revision;
+    }
 
     public Task<ulong?> UpdateAsync(string key, byte[] value, ulong revision, CancellationToken ct = default) => inner.UpdateAsync(key, value, revision, ct);
 
