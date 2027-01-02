@@ -70,7 +70,8 @@ public actor Receiver {
     }
 
     /// How often things happened: `dropped.<reason>`, the result names, `store.failed`, `lanes.full`,
-    /// `quota.full`, `restore.failed`, `load.failed`, `load.missing`, `released.expired`, `released.revoked`.
+    /// `quota.full`, `restore.failed`, `load.failed`, `load.missing`, `released.expired`, `released.revoked`,
+    /// `deliver.failed`.
     public var counts: [String: Int] {
         counters
     }

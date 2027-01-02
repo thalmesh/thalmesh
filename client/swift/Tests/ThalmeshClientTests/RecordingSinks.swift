@@ -6,6 +6,12 @@ import Foundation
 final class RecordingSink: DeliverySink, @unchecked Sendable {
     private let lock = NSLock()
     private var all: [Delivery] = []
+    private var failuresLeft = 0
+
+    /// The next `count` deliveries throw and record nothing.
+    func fail(next count: Int) {
+        lock.withLock { failuresLeft = count }
+    }
 
     var deliveries: [Delivery] {
         lock.withLock { all }
@@ -16,8 +22,14 @@ final class RecordingSink: DeliverySink, @unchecked Sendable {
         deliveries.map(\.body.seq)
     }
 
-    func deliver(_ delivery: Delivery) async {
-        lock.withLock { all.append(delivery) }
+    func deliver(_ delivery: Delivery) async throws {
+        try lock.withLock {
+            guard failuresLeft == 0 else {
+                failuresLeft -= 1
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            all.append(delivery)
+        }
     }
 }
 

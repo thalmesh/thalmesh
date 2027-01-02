@@ -80,7 +80,13 @@ extension Receiver {
         } else if !isSignerValid(entry.signer, node: body.node) {
             count("released.revoked")
         } else if TMKinds.all.contains(body.kind) {
-            await sink.deliver(Delivery(scope: scope, body: body, signerNode: body.node))
+            do {
+                try await sink.deliver(Delivery(scope: scope, body: body, signerNode: body.node))
+            } catch {
+                // Left unsettled, like a body that could not be loaded: the next restore hands it over again.
+                count("deliver.failed")
+                return
+            }
         }
         await settle(entry.key, at: now)
     }
