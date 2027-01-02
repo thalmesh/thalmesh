@@ -11,13 +11,9 @@ extension Outbox {
     public func resendDue(now: Int64) async throws {
         var live: [OutboxEntry] = []
         for entry in try await store.entries(scope: scope) {
-            if now - TMReceiverRules.skewMs > entry.deadline {  // expiry first: a revoked, expired entry counts expired
-                try await drop(entry, counter: "expired")
-            } else if roster.node(entry.node) == nil {
-                if isRevoked(entry) {
-                    try await drop(entry, counter: "dropped.revoked")
-                }
-            } else {
+            if let counter = dropReason(entry, now: now) {
+                try await drop(entry, counter: counter)
+            } else if roster.node(entry.node) != nil {
                 live.append(entry)
             }
         }
@@ -57,6 +53,14 @@ extension Outbox {
         now - TMReceiverRules.skewMs <= entry.deadline && roster.node(entry.node) != nil
     }
 
+    /// Why an entry is given up now, as its counter; nil while it may still go out or wait.
+    func dropReason(_ entry: OutboxEntry, now: Int64) -> String? {
+        if now - TMReceiverRules.skewMs > entry.deadline {  // expiry first: a revoked, expired entry counts expired
+            return "expired"
+        }
+        return roster.node(entry.node) == nil && isRevoked(entry) ? "dropped.revoked" : nil
+    }
+
     /// Whether the identity key the entry's node had is revoked. False when an older version filed the entry
     /// without it; such an entry waits until it expires.
     private func isRevoked(_ entry: OutboxEntry) -> Bool {
@@ -66,8 +70,15 @@ extension Outbox {
         return roster.isRevoked(key)
     }
 
-    private func drop(_ entry: OutboxEntry, counter: String) async throws {
-        if try await store.remove(scope: scope, envelopeID: entry.envelopeID) != nil {
+    /// Gives an entry up without an ack, which also frees its idempotency key.
+    func drop(_ entry: OutboxEntry, counter: String) async throws {
+        let removed: OutboxEntry?
+        if let keyed = store as? any KeyedOutboxStore {
+            removed = try await keyed.removeDropped(scope: scope, envelopeID: entry.envelopeID)
+        } else {
+            removed = try await store.remove(scope: scope, envelopeID: entry.envelopeID)
+        }
+        if removed != nil {
             count(counter)
         }
     }

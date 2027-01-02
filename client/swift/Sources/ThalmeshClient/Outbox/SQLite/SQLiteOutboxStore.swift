@@ -35,6 +35,11 @@ public actor SQLiteOutboxStore: OutboxStore {
         ALTER TABLE outbox ADD COLUMN lane TEXT NOT NULL DEFAULT '';
         ALTER TABLE outbox ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
         """,
+        """
+        CREATE TABLE idempotency(
+            scope TEXT NOT NULL, key TEXT NOT NULL, envelope_id BLOB NOT NULL, filed INTEGER NOT NULL,
+            PRIMARY KEY(scope, key)) WITHOUT ROWID;
+        """,
     ]
 
     /// Opens the database at `url`, creating it and its schema when it is new.
@@ -105,13 +110,16 @@ public actor SQLiteOutboxStore: OutboxStore {
     }
 
     public func remove(scope: String, envelopeID: Data) throws -> OutboxEntry? {
-        try db.transaction {
-            guard let current = try Self.find(db, scope: scope, envelopeID: envelopeID) else {
-                return nil
-            }
-            try db.run("DELETE FROM outbox WHERE scope = ? AND envelope_id = ?", [.text(scope), .blob(envelopeID)])
-            return current
+        try db.transaction { try removeEntry(scope: scope, envelopeID: envelopeID) }
+    }
+
+    /// `remove` inside a transaction the caller holds.
+    func removeEntry(scope: String, envelopeID: Data) throws -> OutboxEntry? {
+        guard let current = try Self.find(db, scope: scope, envelopeID: envelopeID) else {
+            return nil
         }
+        try db.run("DELETE FROM outbox WHERE scope = ? AND envelope_id = ?", [.text(scope), .blob(envelopeID)])
+        return current
     }
 
     public func entries(scope: String) throws -> [OutboxEntry] {

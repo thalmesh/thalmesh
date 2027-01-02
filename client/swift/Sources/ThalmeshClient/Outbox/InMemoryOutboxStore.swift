@@ -10,6 +10,7 @@ public actor InMemoryOutboxStore: OutboxStore {
 
     private var stored: [Key: OutboxEntry] = [:]
     private var seqs: [String: UInt64] = [:]
+    fileprivate var keys: [[String]: (envelopeID: Data, filed: Int64)] = [:]
 
     /// Creates an empty store.
     public init() {}
@@ -50,5 +51,25 @@ public actor InMemoryOutboxStore: OutboxStore {
         let next = (seqs[key] ?? 0) + 1
         seqs[key] = next
         return next
+    }
+}
+
+extension InMemoryOutboxStore: KeyedOutboxStore {
+    func envelopeID(scope: String, key: String, since: Int64) -> Data? {
+        keys[[scope, key]].flatMap { $0.filed > since ? $0.envelopeID : nil }
+    }
+
+    func put(_ entry: OutboxEntry, key: String, filed: Int64, forgettingBefore since: Int64) {
+        keys = keys.filter { $0.value.filed > since }
+        keys[[entry.scope, key]] = (entry.envelopeID, filed)
+        put(entry)
+    }
+
+    func removeDropped(scope: String, envelopeID: Data) -> OutboxEntry? {
+        guard let entry = remove(scope: scope, envelopeID: envelopeID) else {
+            return nil
+        }
+        keys = keys.filter { $0.key.first != scope || $0.value.envelopeID != envelopeID }
+        return entry
     }
 }

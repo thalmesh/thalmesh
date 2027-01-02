@@ -46,7 +46,7 @@ final class SQLiteOutboxStoreTests: XCTestCase {
         let journal = try await store.db.text("PRAGMA journal_mode")
         let synchronous = try await store.db.text("PRAGMA synchronous")
         let version = try await store.db.text("PRAGMA user_version")
-        XCTAssertEqual([journal, synchronous, version], ["wal", "2", "3"])
+        XCTAssertEqual([journal, synchronous, version], ["wal", "2", "4"])
     }
 
     func testAFileOfTheFirstVersionKeepsItsEntriesWhichHaveNoNodeKey() async throws {

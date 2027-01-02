@@ -97,9 +97,10 @@ public actor ScopeClient {
     /// connects (nothing happens when a link exists) and publishes. When the connect fails `send` still returns
     /// normally, and the loop republishes the message as soon as the link is back, also after a restart. It
     /// throws only when the message was not filed. A `once` message is not sent again after a kill.
+    /// `idempotencyKey`: see `Outbox.send`.
     @discardableResult
-    public func send(_ body: TMBody, to node: String) async throws -> Data {
-        let id = try await outbox.file(body, to: node, now: clock())
+    public func send(_ body: TMBody, to node: String, idempotencyKey: String? = nil) async throws -> Data {
+        let id = try await outbox.file(body, to: node, now: clock(), idempotencyKey: idempotencyKey)
         do {
             try await transport.connect()
         } catch {
