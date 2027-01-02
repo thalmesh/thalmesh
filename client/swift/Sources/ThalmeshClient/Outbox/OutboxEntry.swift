@@ -24,6 +24,8 @@ public struct OutboxEntry: Equatable, Sendable {
     public var attempts: Int
     /// How long after `lastSent` the next resend is due, ms.
     public var interval: Int64
+    /// The place in the ordered lane; nil for an unordered message.
+    var slot: LaneSlot?
 
     /// Creates an entry.
     public init(
