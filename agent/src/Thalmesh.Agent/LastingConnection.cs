@@ -5,10 +5,10 @@ namespace Thalmesh.Agent.Host;
 /// <summary>A connection to the node server that the agent holds for as long as it runs.</summary>
 public static class LastingConnection
 {
-    // The same refusal is said again only after this long, not on every try.
+    // The same error is said again only after this long, not on every try.
     private static readonly TimeSpan SayAgain = TimeSpan.FromMinutes(5);
 
-    /// <summary>A connection that never gives up reconnecting; what the server says against it goes to log.</summary>
+    /// <summary>A connection that never gives up reconnecting; the errors the server sends go to log.</summary>
     public static NatsConnection Create(NatsOpts options, string what, Action<string> log)
     {
         // Left alone, the client stops for good when a login is refused twice in the same way.
@@ -23,7 +23,7 @@ public static class LastingConnection
                 if (said != e.Error || TimeProvider.System.GetElapsedTime(saidAt) >= SayAgain)
                 {
                     (said, saidAt) = (e.Error, TimeProvider.System.GetTimestamp());
-                    log($"{what}: the server refused: {e.Error}; trying again");
+                    log($"{what}: error from the server: {e.Error}");
                 }
             }
 
