@@ -1,0 +1,70 @@
+namespace Thalmesh.Agent.Tests.Receive;
+
+/// <summary>The gap wait counts only while the agent is awake and hears its hubs: after a pause it starts anew.</summary>
+public sealed class GapWaitLinkTests
+{
+    private static async Task<ReceiveHarness> HeldBehindAGapAsync()
+    {
+        var h = new ReceiveHarness();
+        h.Receiver.TracksLink = true;
+        await h.FromBAsync(); // seq 1 never arrives
+        var (second, _) = await h.FromBAsync();
+        await h.Receiver.HeardAsync("scope-a");
+        await h.HandleAsync(second);
+        return h;
+    }
+
+    // One tick a step, hearing the hub before each.
+    private static async Task LinkedAsync(ReceiveHarness h, TimeSpan total)
+    {
+        var step = TimeSpan.FromSeconds(10);
+        for (var waited = TimeSpan.Zero; waited < total; waited += step)
+        {
+            h.Clock.Advance(step);
+            await h.Receiver.HeardAsync("scope-a");
+            await h.Receiver.TickAsync();
+        }
+    }
+
+    [Fact]
+    public async Task The_wait_does_not_run_out_during_a_sleep()
+    {
+        var h = await HeldBehindAGapAsync();
+
+        await h.TickAsync(TimeSpan.FromMinutes(5)); // awake again, no hub heard yet
+        await h.Receiver.HeardAsync("scope-a");
+        await h.TickAsync(TimeSpan.FromSeconds(1));
+
+        Assert.Empty(h.Delivery.Delivered);
+        Assert.Equal(0, h.Receiver.Counters.Skipped);
+    }
+
+    [Fact]
+    public async Task The_wait_starts_anew_after_a_lost_link()
+    {
+        var h = await HeldBehindAGapAsync();
+        await LinkedAsync(h, TimeSpan.FromSeconds(50));
+        await h.TickAsync(TimeSpan.FromMinutes(5));
+
+        await LinkedAsync(h, TimeSpan.FromSeconds(50));
+        Assert.Empty(h.Delivery.Delivered);
+
+        await LinkedAsync(h, TimeSpan.FromSeconds(20));
+        Assert.Equal([2UL], h.Delivery.Seqs);
+        Assert.Equal(1, h.Receiver.Counters.Skipped);
+    }
+
+    [Fact]
+    public async Task A_restart_starts_the_wait_anew()
+    {
+        var h = await HeldBehindAGapAsync();
+        h.Clock.Advance(TimeSpan.FromMinutes(5));
+        h.Restart();
+        h.Receiver.TracksLink = true;
+
+        await h.Receiver.HeardAsync("scope-a");
+        await h.TickAsync(TimeSpan.FromSeconds(1));
+
+        Assert.Empty(h.Delivery.Delivered);
+    }
+}

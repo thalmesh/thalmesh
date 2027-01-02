@@ -70,7 +70,7 @@ extension Receiver {
             await settle(entry.key, at: now)
             return
         }
-        lanes[entry.lane]!.waiting[entry.seq] = WaitingEnvelope(key: entry.key, bytes: entry.body.count)
+        lanes[entry.lane]!.waiting[entry.seq] = WaitingEnvelope(key: entry.key, bytes: entry.body.count, deadline: deadline)
         addHeld(entry.lane.node, bytes: entry.body.count)
         release(result, lane: entry.lane, now: now)
     }

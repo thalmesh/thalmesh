@@ -71,6 +71,19 @@ final class ScopeClientFixture {
             subject: sealed.subject, payload: sealed.payload, streamSequence: 1, delivered: delivered, ack: acked)
     }
 
+    /// Lets `total` ms pass while the client keeps hearing its hub: in steps, with a pull between each. One big
+    /// jump of the clock would count as a sleep.
+    func advanceLinked(_ total: Int64) async {
+        var left = total
+        while left > 0 {
+            let step = min(left, 10_000)
+            left -= step
+            let pulls = await transport.count("fetch")
+            clock.advance(step)
+            _ = await eventually { await self.transport.count("fetch") > pulls + 1 }
+        }
+    }
+
     /// Polls until `condition` holds, up to `seconds`.
     func eventually(_ seconds: TimeInterval = 5, _ condition: () async -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)

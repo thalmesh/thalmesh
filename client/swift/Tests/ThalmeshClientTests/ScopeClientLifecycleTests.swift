@@ -144,7 +144,7 @@ final class ScopeClientLifecycleTests: XCTestCase {
         await f.transport.enqueue(.success([try f.mail(Msg(unordered: true, id: 2))]))
         let refused = await f.eventually { await f.client.receiver.counts["dropped.open"] == 1 }
         XCTAssertTrue(refused, "the new envelope of the revoked signer was refused")
-        f.clock.advance(TMReceiverRules.gapWaitMs)
+        await f.advanceLinked(TMReceiverRules.gapWaitMs)
         let released = await f.eventually { await f.client.receiver.counts["released.revoked"] == 1 }
         XCTAssertTrue(released)
         XCTAssertTrue(f.sink.deliveries.isEmpty)

@@ -36,6 +36,7 @@ extension ScopeClient {
     /// the hub has delivered it `maxRedeliveries` times; then it is acked and counted as `redelivery.capped`.
     private func pull() async throws -> Bool {
         let mails = try await transport.fetch()
+        await receiver.linked(now: clock())
         for mail in mails {
             let now = clock()
             let outcome = await receiver.receive(payload: mail.payload, subject: mail.subject, now: now)

@@ -114,7 +114,7 @@ extension Receiver {
             removeHeld(body.node, bytes: size)
             return .dropped(.duplicate)
         }
-        lanes[filed.lane]!.waiting[body.seq] = WaitingEnvelope(key: filed.key, bytes: size)
+        lanes[filed.lane]!.waiting[body.seq] = WaitingEnvelope(key: filed.key, bytes: size, deadline: deadline)
         let released = release(result, lane: filed.lane, now: filed.now)
         await drain()
         guard released.contains(body.seq) else {

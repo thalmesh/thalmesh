@@ -51,7 +51,10 @@ public sealed class AgentRuntime
             new LocalInDelivery(new NatsJSContext(local)),
             new AckBatcher(factory, publisher, clock),
             Outbox,
-            clock);
+            clock)
+        {
+            TracksLink = true,
+        };
         bridge = new LocalBridge(local, Send, Outbox, rosters, () => status, supervisor, log);
         puller = new MailboxPuller(rosters, options.Scopes, scope => scopes[scope], Receiver, options.HubDomain, log);
         wake = new WakeWatch(clock, () => Outbox.Resumed());

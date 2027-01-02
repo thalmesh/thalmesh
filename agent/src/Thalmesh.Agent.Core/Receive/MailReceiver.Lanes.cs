@@ -35,7 +35,7 @@ public sealed partial class MailReceiver
 
             foreach (var lane in laneStates.Values)
             {
-                if (lane.Waiting.Count > 0)
+                if (lane.Waiting.Count > 0 && Linked(lane.Scope, now))
                 {
                     lane.Release(lane.Tracker.Tick(now));
                 }
@@ -86,8 +86,7 @@ public sealed partial class MailReceiver
             return;
         }
 
-        lane.Waiting[record.Seq] = key;
-        lane.Release(lane.Tracker.Offer(record.Seq, record.DeadlineMs, arrivedMs));
+        lane.Offer(record.Seq, key, record.DeadlineMs, arrivedMs);
         await DrainAsync(lane, ct);
     }
 
@@ -237,8 +236,8 @@ public sealed partial class MailReceiver
                     continue;
                 }
 
-                lane.Waiting[record.Seq] = key;
-                lane.Release(lane.Tracker.Offer(record.Seq, record.DeadlineMs, record.FiledAtMs));
+                // The wait starts now: the time this agent did not run does not count.
+                lane.Offer(record.Seq, key, record.DeadlineMs, clock.GetUtcNow().ToUnixTimeMilliseconds());
             }
         }
         catch

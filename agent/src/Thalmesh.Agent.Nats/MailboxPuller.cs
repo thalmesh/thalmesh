@@ -94,7 +94,7 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
                 consumers[key] = consumer;
             }
 
-            var (n, lost) = await PullBatchAsync(consumer, ct);
+            var (n, lost) = await PullBatchAsync(scope, consumer, ct);
             if (lost)
             {
                 // No answer within AnswerWait: the pull was lost with the link (a sleep), which is expected. Its
@@ -133,7 +133,7 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
     // before the e2e acks leaves the messages unacked, so the hub redelivers and they are re-acked. A failure while
     // handling one message still flushes and acks the ones handled before it.
     // Lost is true only when the wait for the hub's answer timed out, not for a failure while handling a message.
-    private async Task<(int Handled, bool Lost)> PullBatchAsync(INatsJSConsumer consumer, CancellationToken ct)
+    private async Task<(int Handled, bool Lost)> PullBatchAsync(string scope, INatsJSConsumer consumer, CancellationToken ct)
     {
         var handled = new List<INatsJSMsg<byte[]>>();
         var lost = false;
@@ -146,10 +146,17 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
             {
                 // Only the wait for the hub is limited, not the work on a message.
                 answer.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (handled.Count == 0)
+                {
+                    await receiver.HeardAsync(scope, ct);
+                }
+
                 await receiver.HandleAsync(msg.Subject, msg.Data ?? [], ct);
                 handled.Add(msg);
                 answer.CancelAfter(AnswerWait);
             }
+
+            await receiver.HeardAsync(scope, ct);
         }
         catch (OperationCanceledException) when (answer.IsCancellationRequested && !ct.IsCancellationRequested)
         {

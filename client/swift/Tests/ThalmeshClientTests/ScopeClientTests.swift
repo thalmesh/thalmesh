@@ -87,7 +87,7 @@ final class ScopeClientTests: XCTestCase {
         var published = await f.transport.published
         XCTAssertEqual(published.count, 1, "the send; the resend is not due")
 
-        f.clock.advance(TMReceiverRules.gapWaitMs + Outbox.firstInterval)
+        await f.advanceLinked(TMReceiverRules.gapWaitMs + Outbox.firstInterval)
         let moved = await f.eventually { await f.transport.published.count >= 3 }
         XCTAssertTrue(moved, "resendDue republished")
         XCTAssertEqual(f.sink.seqs, [3], "tick gave the gap up")
