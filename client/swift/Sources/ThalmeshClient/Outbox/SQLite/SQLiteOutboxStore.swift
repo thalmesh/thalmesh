@@ -31,6 +31,10 @@ public actor SQLiteOutboxStore: OutboxStore {
             PRIMARY KEY(scope, lane)) WITHOUT ROWID;
         """,
         "ALTER TABLE outbox ADD COLUMN node_key_id BLOB",
+        """
+        ALTER TABLE outbox ADD COLUMN lane TEXT NOT NULL DEFAULT '';
+        ALTER TABLE outbox ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+        """,
     ]
 
     /// Opens the database at `url`, creating it and its schema when it is new.
@@ -66,13 +70,15 @@ public actor SQLiteOutboxStore: OutboxStore {
         try db.run(
             """
             INSERT OR REPLACE INTO outbox(
-                scope, envelope_id, node, subject, payload, deadline, once, last_sent, attempts, interval, node_key_id)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                scope, envelope_id, node, subject, payload, deadline, once, last_sent, attempts, interval, node_key_id,
+                lane, seq)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
                 .text(entry.scope), .blob(entry.envelopeID), .text(entry.node), .text(entry.subject),
                 .blob(entry.payload), .int(entry.deadline), .int(entry.once ? 1 : 0), .int(entry.lastSent),
                 .int(Int64(entry.attempts)), .int(entry.interval), .blob(entry.nodeKeyID),
+                .text(entry.slot?.lane ?? ""), .seq(entry.slot?.seq ?? 0),
             ])
     }
 
@@ -131,7 +137,7 @@ public actor SQLiteOutboxStore: OutboxStore {
     }
 
     private static let columns = """
-        scope, envelope_id, node, subject, payload, deadline, once, last_sent, attempts, interval, node_key_id
+        scope, envelope_id, node, subject, payload, deadline, once, last_sent, attempts, interval, node_key_id, lane, seq
         """
 
     private static func find(_ db: SQLiteDatabase, scope: String, envelopeID: Data) throws -> OutboxEntry? {
@@ -143,10 +149,13 @@ public actor SQLiteOutboxStore: OutboxStore {
 
     private static func entry(from row: SQLiteStatement) -> OutboxEntry {
         let nodeKeyID = row.blob(10)  // empty for NULL
-        return OutboxEntry(
+        var entry = OutboxEntry(
             scope: row.text(0), envelopeID: row.blob(1), node: row.text(2),
             nodeKeyID: nodeKeyID.isEmpty ? nil : nodeKeyID, subject: row.text(3), payload: row.blob(4),
             deadline: row.int(5), once: row.int(6) != 0, lastSent: row.int(7),
             attempts: Int(row.int(8)), interval: row.int(9))
+        let lane = row.text(11)
+        entry.slot = lane.isEmpty ? nil : LaneSlot(lane: lane, seq: row.seq(12))
+        return entry
     }
 }

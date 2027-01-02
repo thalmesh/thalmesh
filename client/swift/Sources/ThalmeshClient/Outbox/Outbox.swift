@@ -82,7 +82,7 @@ public actor Outbox {
         }
         let seq = body.unordered ? 0 : try await store.nextSeq(scope: scope, lane: body.lane)
         let sealed = try sealer.seal(capped, to: node, seq: seq, now: now, roster: roster)
-        let entry = OutboxEntry(
+        var entry = OutboxEntry(
             scope: scope,
             envelopeID: sealed.envelopeID,
             node: node,
@@ -93,25 +93,29 @@ public actor Outbox {
             once: body.once,
             lastSent: now,
             interval: Self.firstInterval)
+        entry.slot = body.unordered ? nil : LaneSlot(lane: body.lane, seq: seq)
         try await store.put(entry)
         return sealed.envelopeID
     }
 
     /// The second half of `send`: publishes a filed entry for the first time. Does nothing when a resend
     /// published or dropped it while the caller connected, or when it expired or its node left the roster
-    /// meanwhile (`resendDue` then drops it, or sends it once the node is back).
+    /// meanwhile (`resendDue` then drops it, or sends it once the node is back). Unsent lines ahead of it in its
+    /// lane go out first.
     func publishFiled(_ envelopeID: Data, now: Int64) async throws {
         guard let entry = try await store.entry(scope: scope, envelopeID: envelopeID), entry.attempts == 0,
             isLive(entry, now: now)
         else {
             return
         }
-        try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
+        try await publishAfterItsLane(entry, now: now)
     }
 
     /// Publishes `entry` and records the attempt with one conditional store write, whether it worked or not,
     /// so a failing link is retried on the schedule and not on every pass. An entry acked meanwhile stays gone.
-    func publish(_ entry: OutboxEntry, schedule: OutboxSchedule, now: Int64) async throws {
+    /// Returns whether the hub took it.
+    @discardableResult
+    func publish(_ entry: OutboxEntry, schedule: OutboxSchedule, now: Int64) async throws -> Bool {
         var delta = 0
         do {
             _ = try await transport.publish(subject: entry.subject, payload: entry.payload, msgID: entry.messageID)
@@ -122,6 +126,7 @@ public actor Outbox {
         }
         _ = try await store.markSent(
             scope: scope, envelopeID: entry.envelopeID, lastSent: now, schedule: schedule, attemptsDelta: delta)
+        return delta == 1
     }
 
     func count(_ name: String) {

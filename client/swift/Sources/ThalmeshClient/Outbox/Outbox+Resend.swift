@@ -9,6 +9,7 @@ extension Outbox {
     /// signed the node was revoked and another has yet to sign it again. A store error stops the pass; the next
     /// call carries on.
     public func resendDue(now: Int64) async throws {
+        var live: [OutboxEntry] = []
         for entry in try await store.entries(scope: scope) {
             if now - TMReceiverRules.skewMs > entry.deadline {  // expiry first: a revoked, expired entry counts expired
                 try await drop(entry, counter: "expired")
@@ -16,19 +17,22 @@ extension Outbox {
                 if isRevoked(entry) {
                     try await drop(entry, counter: "dropped.revoked")
                 }
-            } else if !entry.once, now >= entry.lastSent + entry.interval {
-                let schedule = OutboxSchedule.backOff(observed: entry.lastSent, cap: Self.maxInterval)
-                try await publish(entry, schedule: schedule, now: now)
+            } else {
+                live.append(entry)
             }
+        }
+        try await publishInLaneOrder(live, now: now) { entry in
+            !entry.once && now >= entry.lastSent + entry.interval
+                ? .backOff(observed: entry.lastSent, cap: Self.maxInterval) : nil
         }
     }
 
     /// Republishes every live resendable entry for `node` now and starts its waits over, for when the node
     /// is known to be reachable again.
     public func kick(node: String, now: Int64) async throws {
-        for entry in try await store.entries(scope: scope)
-        where entry.node == node && !entry.once && isLive(entry, now: now) {
-            try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
+        let entries = try await store.entries(scope: scope).filter { $0.node == node }
+        try await publishInLaneOrder(entries, now: now) { entry in
+            !entry.once && isLive(entry, now: now) ? .restart(Self.firstInterval) : nil
         }
     }
 
@@ -43,9 +47,8 @@ extension Outbox {
     /// Publishes every resendable entry that no hub has confirmed yet, for the start of a client: the process
     /// before it may have ended between filing a message and publishing it, or without a link.
     public func kickUnpublished(now: Int64) async throws {
-        for entry in try await store.entries(scope: scope)
-        where entry.attempts == 0 && !entry.once && isLive(entry, now: now) {
-            try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
+        try await publishInLaneOrder(try await store.entries(scope: scope), now: now) { entry in
+            entry.attempts == 0 && !entry.once && isLive(entry, now: now) ? .restart(Self.firstInterval) : nil
         }
     }
 
