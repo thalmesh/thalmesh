@@ -13,14 +13,15 @@ import (
 	"time"
 )
 
-// Certs are the PEM files of the scope's private CA and of one server certificate for 127.0.0.1, made per run.
+// Certs are the PEM files of the scope's private CA and of one server certificate for 127.0.0.1
+// and the bed's address, made per run.
 type Certs struct {
 	CA, Cert, Key string
 }
 
 // newCerts creates the CA and the hubs' certificate in dir. The hubs need TLS even on loopback here: they dial each
 // other over wss only, for the roster copy.
-func newCerts(dir string) (Certs, error) {
+func newCerts(dir, address string) (Certs, error) {
 	c := Certs{CA: filepath.Join(dir, "ca.pem"), Cert: filepath.Join(dir, "hub.pem"), Key: filepath.Join(dir, "hub.key")}
 	now := time.Now()
 	ca := &x509.Certificate{
@@ -31,7 +32,7 @@ func newCerts(dir string) (Certs, error) {
 	server := &x509.Certificate{
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "127.0.0.1"},
 		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(24 * time.Hour),
-		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, KeyUsage: x509.KeyUsageDigitalSignature,
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1), net.ParseIP(address)}, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

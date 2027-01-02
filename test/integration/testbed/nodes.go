@@ -24,11 +24,12 @@ type Node struct {
 	Port, Monitor int
 	Server, Agent *Proc
 	hubHost       bool         // the node of a hub host: its local client is the hub service
+	remote        bool         // NodeSpec.Remote
 	extra         []ClientSpec // its local clients besides the host client
 }
 
 func newNode(spec NodeSpec, dir string, ports []int) *Node {
-	n := &Node{ID: spec.ID, Dir: dir, Port: ports[0], Monitor: ports[1], extra: spec.Clients}
+	n := &Node{ID: spec.ID, Dir: dir, Port: ports[0], Monitor: ports[1], extra: spec.Clients, remote: spec.Remote}
 	n.Member = &Member{ID: spec.ID, Kind: kindNode, State: dir, Roles: spec.Roles}
 	return n
 }
@@ -127,6 +128,9 @@ func (b *Bed) StartAgent(n *Node) error {
 // sealed: the agents made and published theirs, and each got the others' from the hub.
 func (b *Bed) waitEpochKeys() error {
 	for _, n := range b.Nodes {
+		if n.remote {
+			continue
+		}
 		last := "no answer"
 		ok := Eventually(45*time.Second, func() bool {
 			view, err := b.LocalRoster(n)
@@ -139,8 +143,8 @@ func (b *Bed) waitEpochKeys() error {
 				keyed[r.GetNode()] = r.GetHasEpochKey()
 			}
 			last = fmt.Sprint(keyed)
-			for id := range b.Nodes {
-				if !keyed[id] {
+			for id, other := range b.Nodes {
+				if !keyed[id] && !other.remote {
 					return false
 				}
 			}

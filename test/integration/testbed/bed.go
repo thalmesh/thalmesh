@@ -45,6 +45,14 @@ type Options struct {
 	HubAgents bool
 	// Nodes are the scope's nodes besides the hubs. Without it: NodeA and NodeB, with the host client only.
 	Nodes []NodeSpec
+	// Hubs are the ids of the hubs. Without it: HubOne and HubTwo.
+	Hubs []string
+	// Address is the IP address of this machine on which the hubs listen for leaves and WebSockets, so that another
+	// machine can reach them. Without it: 127.0.0.1.
+	Address string
+	// Advertise is the address that the hubs tell nodes to dial, for a node that reaches them through a relay on its
+	// own loopback. Without it: the address the hubs listen on.
+	Advertise string
 }
 
 // Start sets a scope up in the order an operator does: enrol the hubs and start them, enrol the nodes and the app and
@@ -75,10 +83,10 @@ func StartWith(t testing.TB, opts Options) *Bed {
 
 func (b *Bed) startHubs() error {
 	var err error
-	if b.certs, err = newCerts(filepath.Join(b.Dir, "tls")); err != nil {
+	if b.certs, err = newCerts(filepath.Join(b.Dir, "tls"), b.opts.address()); err != nil {
 		return err
 	}
-	ids := []string{HubOne, HubTwo}
+	ids := b.opts.hubs()
 	if b.Scope, err = NewScope(b.Tools.IDCLI, filepath.Join(b.Dir, "scope"), ScopeName, ids); err != nil {
 		return err
 	}
@@ -89,9 +97,10 @@ func (b *Bed) startHubs() error {
 		if err != nil {
 			return portsError("hub "+id, err)
 		}
-		if b.Hubs[id], err = newHub(id, filepath.Join(b.Dir, id), b.certs, hubPorts); err != nil {
+		if b.Hubs[id], err = newHub(id, filepath.Join(b.Dir, id), b.opts.address(), b.certs, hubPorts); err != nil {
 			return err
 		}
+		b.Hubs[id].advertise = b.opts.Advertise
 		members = append(members, b.Hubs[id].Member)
 	}
 	if err := b.Scope.EnrolHubs(members); err != nil {
@@ -149,11 +158,17 @@ func (b *Bed) enrolMembers() error {
 
 func (b *Bed) startNodes() error {
 	for _, spec := range b.specs {
+		if spec.Remote {
+			continue
+		}
 		if err := b.writeNodeFiles(b.Nodes[spec.ID]); err != nil {
 			return err
 		}
 	}
 	for _, spec := range b.specs {
+		if spec.Remote {
+			continue
+		}
 		n := b.Nodes[spec.ID]
 		b.ports.release(n.ports()...)
 		if err := b.StartNodeServer(n); err != nil {

@@ -11,6 +11,9 @@ type NodeSpec struct {
 	Clients []ClientSpec
 	// Scheduler is the role whose holder the node takes task orders from, written as a SchedulerClaim; "" for no claim.
 	Scheduler string
+	// Remote says that the node runs on another machine: it is enrolled, but the bed starts nothing for it. Whoever
+	// runs it takes its state folder (Node.Dir) there.
+	Remote bool
 }
 
 // ClientSpec describes a local client that a scenario drives itself (Bed.LocalClient).
@@ -19,6 +22,20 @@ type ClientSpec struct {
 	Name string
 	// Roles are the roles the client may take for its node.
 	Roles []string
+}
+
+func (o Options) address() string {
+	if o.Address != "" {
+		return o.Address
+	}
+	return "127.0.0.1"
+}
+
+func (o Options) hubs() []string {
+	if len(o.Hubs) > 0 {
+		return o.Hubs
+	}
+	return []string{HubOne, HubTwo}
 }
 
 func (o Options) nodes() []NodeSpec {
