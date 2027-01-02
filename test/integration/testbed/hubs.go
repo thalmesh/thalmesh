@@ -4,7 +4,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -20,11 +22,12 @@ type Hub struct {
 	Host                      *Node // the hub host's node server and agent; only with Options.HubAgents
 	service, state, system    NKey
 	certs                     Certs
+	address                   string // where leaves and WebSockets are served
 }
 
-func newHub(id, dir string, certs Certs, ports []int) (*Hub, error) {
+func newHub(id, dir, address string, certs Certs, ports []int) (*Hub, error) {
 	var err error
-	h := &Hub{ID: id, Dir: dir, Listen: ports[0], Monitor: ports[1], Leaf: ports[2], WS: ports[3], certs: certs}
+	h := &Hub{ID: id, Dir: dir, address: address, Listen: ports[0], Monitor: ports[1], Leaf: ports[2], WS: ports[3], certs: certs}
 	h.Member = &Member{ID: id, Kind: kindNode, State: filepath.Join(dir, "state"), Roles: []string{"hub"},
 		LeafURLs: []string{h.LeafURL()}, AppURLs: []string{h.WSURL()}}
 	for _, k := range []*NKey{&h.service, &h.state, &h.system, &h.Member.Peer} {
@@ -36,10 +39,12 @@ func newHub(id, dir string, certs Certs, ports []int) (*Hub, error) {
 }
 
 // LeafURL is what nodes dial; WSURL is what apps and the other hubs dial. Both speak TLS under the scope's CA.
-func (h *Hub) LeafURL() string { return fmt.Sprintf("tls://127.0.0.1:%d", h.Leaf) }
+func (h *Hub) LeafURL() string { return "tls://" + h.served(h.Leaf) }
 
 // WSURL is the hub's WebSocket listener.
-func (h *Hub) WSURL() string { return fmt.Sprintf("wss://127.0.0.1:%d", h.WS) }
+func (h *Hub) WSURL() string { return "wss://" + h.served(h.WS) }
+
+func (h *Hub) served(port int) string { return net.JoinHostPort(h.address, strconv.Itoa(port)) }
 
 // URL is the hub's client listener, for the hub service and an admin on the hub host.
 func (h *Hub) URL() string { return fmt.Sprintf("nats://127.0.0.1:%d", h.Listen) }
@@ -83,9 +88,9 @@ func (h *Hub) settings(scope string) map[string]any {
 		"server_name":    h.ID,
 		"listen":         addr(h.Listen),
 		"monitor":        addr(h.Monitor),
-		"leaf_listen":    addr(h.Leaf),
-		"leaf_advertise": addr(h.Leaf),
-		"websocket":      map[string]any{"listen": addr(h.WS)},
+		"leaf_listen":    h.served(h.Leaf),
+		"leaf_advertise": h.served(h.Leaf),
+		"websocket":      map[string]any{"listen": h.served(h.WS)},
 		"tls":            map[string]any{"cert": h.certs.Cert, "key": h.certs.Key},
 		"store_dir":      h.path("js"),
 		"system_user":    h.system.Public,
