@@ -66,6 +66,25 @@ final class SleepingHubTests: TransportTestCase {
         } catch ThalmeshClientError.notConnected {}
     }
 
+    /// A round trip above the second that nats.swift waits beyond `expires` makes every empty pull end late.
+    func testASlowLinkIsNotADeadOne() async throws {
+        let user = try HubUser.make()
+        let hub = try await startedHub(users: [user])
+        let slow = try SlowLink(to: hub.port)
+        addTeardownBlock { slow.stop() }
+        let url = try await slow.start()
+        let transport = try transport(config(hubs: [url], user: user, connectTimeout: 10))
+        try await transport.connect()
+        slow.slow(by: 0.7)
+
+        for _ in 0..<2 {
+            let mails = try await transport.fetch()
+            XCTAssertTrue(mails.isEmpty)
+        }
+        let current = await transport.connectedHub
+        XCTAssertEqual(current, url)
+    }
+
     func testCloseForgetsTheLink() async throws {
         let user = try HubUser.make()
         let hub = try await startedHub(users: [user])

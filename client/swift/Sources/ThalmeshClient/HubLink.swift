@@ -127,6 +127,11 @@ final class HubLink: @unchecked Sendable {
         return mails
     }
 
+    /// Asks the hub about the consumer: returns only when the hub answered.
+    func prove() async throws {
+        _ = try await consumer.info()
+    }
+
     /// Publishes with a `Nats-Msg-Id` header and waits for the stream's ack. Returns true for a duplicate.
     func publish(subject: String, payload: Data, msgID: String) async throws -> Bool {
         var headers = NatsHeaderMap()
@@ -193,7 +198,8 @@ final class HubLink: @unchecked Sendable {
             timedOut = await bounded(timeout) { try await self.client.flush() }
         }
         timedOut = await bounded(timeout) { try await self.client.close() } || timedOut
-        if timedOut {
+        // A link given up without a flush may be dead with a ping nobody will answer, which must not be freed.
+        if timedOut || !flushFirst {
             LinkGraveyard.shared.keep(self)
         }
     }

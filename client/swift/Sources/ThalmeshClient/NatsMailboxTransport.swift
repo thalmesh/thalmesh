@@ -143,19 +143,20 @@ public actor NatsMailboxTransport: MailboxTransport {
     /// Pulls up to `fetchBatch` messages, waiting up to `fetchExpires`.
     ///
     /// Any failure drops the link, except cancellation, which throws `CancellationError` and keeps it. Running
-    /// out of time (`fetchExpires` plus `connectTimeout`) is reported as `notConnected`.
+    /// out of time (`fetchExpires` plus `connectTimeout`) is reported as `notConnected`. An empty pull that ended
+    /// late counts only once the hub answers a further request within `connectTimeout`.
     public func fetch() async throws -> [InboundMail] {
         let batch = config.fetchBatch
         let expires = config.fetchExpires
-        let mails = try await perform(timeout: expires + config.connectTimeout, dropOnAnyError: true) { link in
+        let (mails, late) = try await perform(timeout: expires + config.connectTimeout, dropOnAnyError: true) { link in
             let started = ContinuousClock.now
             let mails = try await link.fetch(batch: batch, expires: expires)
             // A hub answers an empty pull by `expires`. nats.swift gives up by itself, without an error, a second
-            // later; an empty result that late came from no hub.
-            if mails.isEmpty, !Task.isCancelled, ContinuousClock.now - started >= .seconds(expires + 0.95) {
-                throw ThalmeshClientError.notConnected
-            }
-            return mails
+            // later, so an empty result that late says nothing: the hub is gone, or the link is slow.
+            return (mails, mails.isEmpty && ContinuousClock.now - started >= .seconds(expires + 0.95))
+        }
+        if late, !Task.isCancelled {
+            try await perform(timeout: config.connectTimeout, dropOnAnyError: true) { try await $0.prove() }
         }
         // A cancelled pull ends quietly with what it had; messages already received are not thrown away.
         if mails.isEmpty, Task.isCancelled {
