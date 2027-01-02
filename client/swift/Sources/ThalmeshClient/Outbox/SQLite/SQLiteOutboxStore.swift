@@ -35,6 +35,11 @@ public actor SQLiteOutboxStore: OutboxStore {
         ALTER TABLE outbox ADD COLUMN lane TEXT NOT NULL DEFAULT '';
         ALTER TABLE outbox ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
         """,
+        """
+        CREATE TABLE idempotency(
+            scope TEXT NOT NULL, key TEXT NOT NULL, envelope_id BLOB NOT NULL, filed INTEGER NOT NULL,
+            PRIMARY KEY(scope, key)) WITHOUT ROWID;
+        """,
     ]
 
     /// Opens the database at `url`, creating it and its schema when it is new.

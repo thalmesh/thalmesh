@@ -18,6 +18,8 @@ public actor Outbox {
     public static let firstInterval: Int64 = 10 * 60 * 1000
     /// The longest wait between resends.
     public static let maxInterval: Int64 = 6 * 60 * 60 * 1000
+    /// How long a key of `send` is remembered.
+    public static let idempotencyLifetime: Int64 = 7 * 24 * 60 * 60 * 1000
     /// How long a once message lives.
     public static let onceLifetime: Int64 = 10 * 60 * 1000
 
@@ -26,6 +28,8 @@ public actor Outbox {
     let store: any OutboxStore
     let transport: any MailboxTransport
     var roster: Roster
+    /// The sends with an idempotency key that are being filed, by key.
+    private var filing: [String: Task<Data, Error>] = [:]
     var counters: [String: Int] = [:]
 
     /// Creates an outbox for the scope of `roster`, which must already be verified (`Roster.load`).
@@ -64,16 +68,45 @@ public actor Outbox {
     ///   store error. An ordered message whose seq was already taken when sealing failed (`IdentityError.tooLarge`)
     ///   or the store `put` failed has used that seq up and leaves a gap in its lane; the receiver gives the gap
     ///   up after its gap wait.
+    ///
+    /// `idempotencyKey` names the message for a caller that may send it again, after a kill for instance. A send
+    /// with a key that filed a message in the last 7 days files nothing and returns that message's envelope id,
+    /// also when it was acked meanwhile; its body and node are not compared. Nil or empty: no key. Only the
+    /// stores of this library remember keys; with another `OutboxStore` the key has no effect after the first
+    /// send returned.
     @discardableResult
-    public func send(_ body: TMBody, to node: String, now: Int64) async throws -> Data {
-        let id = try await file(body, to: node, now: now)
+    public func send(_ body: TMBody, to node: String, now: Int64, idempotencyKey: String? = nil) async throws -> Data {
+        let id = try await file(body, to: node, now: now, idempotencyKey: idempotencyKey)
         try await publishFiled(id, now: now)
         return id
     }
 
     /// The first half of `send`: seals `body` and files it. Needs no link. If the process ends before
     /// `publishFiled`, the next one publishes it with `kickUnpublished`, unless it is a once message.
-    func file(_ body: TMBody, to node: String, now: Int64) async throws -> Data {
+    func file(_ body: TMBody, to node: String, now: Int64, idempotencyKey: String? = nil) async throws -> Data {
+        guard let key = idempotencyKey, !key.isEmpty else {
+            return try await fileNew(body, to: node, now: now, key: nil)
+        }
+        if let running = filing[key] {
+            return try await running.value
+        }
+        let task = Task { try await fileOnce(body, to: node, now: now, key: key) }
+        filing[key] = task
+        defer { filing[key] = nil }
+        return try await task.value
+    }
+
+    private func fileOnce(_ body: TMBody, to node: String, now: Int64, key: String) async throws -> Data {
+        let since = now - Self.idempotencyLifetime
+        if let keyed = store as? any KeyedOutboxStore,
+            let earlier = try await keyed.envelopeID(scope: scope, key: key, since: since)
+        {
+            return earlier
+        }
+        return try await fileNew(body, to: node, now: now, key: key)
+    }
+
+    private func fileNew(_ body: TMBody, to node: String, now: Int64, key: String?) async throws -> Data {
         try sealer.check(body, to: node, roster: roster)
         var capped = body
         if body.once {
@@ -94,7 +127,11 @@ public actor Outbox {
             lastSent: now,
             interval: Self.firstInterval)
         entry.slot = body.unordered ? nil : LaneSlot(lane: body.lane, seq: seq)
-        try await store.put(entry)
+        if let key, let keyed = store as? any KeyedOutboxStore {
+            try await keyed.put(entry, key: key, filed: now, forgettingBefore: now - Self.idempotencyLifetime)
+        } else {
+            try await store.put(entry)
+        }
         return sealed.envelopeID
     }
 
