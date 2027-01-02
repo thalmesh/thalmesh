@@ -32,6 +32,15 @@ public sealed class IdempotencyStore(IKvBucket bucket)
         return bucket.PutAsync(Key(scope, hash), value, ct);
     }
 
+    /// <summary>Remembers a key hash for this envelope when nothing is remembered for it yet.</summary>
+    public async Task KeepAsync(string scope, string hash, byte[] envelopeId, ulong seq, CancellationToken ct = default)
+    {
+        if (await GetAsync(scope, hash, ct) is null)
+        {
+            await PutAsync(scope, hash, new SendReply(envelopeId, seq, SendState.Queued, string.Empty), ct);
+        }
+    }
+
     /// <summary>Forgets a key hash, but only while it still names this envelope.</summary>
     public async Task ForgetAsync(string scope, string hash, byte[] envelopeId, CancellationToken ct = default)
     {
