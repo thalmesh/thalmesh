@@ -236,8 +236,11 @@ public sealed partial class MailReceiver
                     continue;
                 }
 
-                // Not from the filing when the waits of the scope were started anew since.
-                var since = Math.Max(record.FiledAtMs, restartedAt.GetValueOrDefault(lane.Scope));
+                // The time this agent did not run does not count. A reload while it runs keeps the filing time,
+                // unless the waits of the scope were started anew since.
+                var since = !TracksLink ? record.FiledAtMs
+                    : restartedAt.TryGetValue(lane.Scope, out var again) ? Math.Max(record.FiledAtMs, again)
+                    : clock.GetUtcNow().ToUnixTimeMilliseconds();
                 lane.Offer(record.Seq, key, record.DeadlineMs, since);
             }
         }

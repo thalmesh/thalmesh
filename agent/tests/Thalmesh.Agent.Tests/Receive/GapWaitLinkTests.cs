@@ -85,4 +85,22 @@ public sealed class GapWaitLinkTests
 
         Assert.Equal(0, h.Receiver.Counters.Skipped);
     }
+
+    [Fact]
+    public async Task A_restart_with_two_held_messages_gives_nothing_up()
+    {
+        var h = await HeldBehindAGapAsync();
+        h.Clock.Advance(TimeSpan.FromHours(1));
+        await AnsweredAsync(h);
+        var (third, _) = await h.FromBAsync();
+        await h.HandleAsync(third);
+        h.Restart();
+        h.Receiver.TracksLink = true;
+
+        await h.Receiver.HeardAsync("scope-a");
+        await h.TickAsync(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(0, h.Receiver.Counters.Skipped);
+        Assert.Empty(h.Delivery.Delivered);
+    }
 }
