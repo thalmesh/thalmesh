@@ -11,7 +11,10 @@ final class SlowLink: @unchecked Sendable {
 
     init(to port: Int) throws {
         target = NWEndpoint.Port(integerLiteral: UInt16(port))
-        listener = try NWListener(using: .tcp, on: .any)
+        // Loopback only: listening on every interface can raise the firewall's question on a Mac.
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
     }
 
     /// Starts listening and returns the URL that leads to the hub through this relay.
