@@ -48,10 +48,16 @@ public actor SQLiteOutboxStore: OutboxStore {
         try self.init(url: url, recoveredFrom: nil)
     }
 
-    init(url: URL, recoveredFrom: URL?) throws {
+    /// `seqBase`: when there is no counter yet, every lane starts above it.
+    init(url: URL, recoveredFrom: URL?, seqBase: UInt64? = nil) throws {
         let db = try SQLiteDatabase(path: url.path)
         do {
             try SQLiteSchema.configure(db, steps: Self.steps)
+            if let seqBase {
+                try db.run(
+                    "INSERT INTO seqs(scope, lane, last_seq) SELECT '', '', ? WHERE NOT EXISTS(SELECT 1 FROM seqs)",
+                    [.seq(seqBase)])
+            }
         } catch {
             db.close()  // release the file now, so recovery can move it aside
             throw error
@@ -124,8 +130,12 @@ public actor SQLiteOutboxStore: OutboxStore {
 
     public func nextSeq(scope: String, lane: String) throws -> UInt64 {
         try db.transaction {
+            // A lane without a row of its own starts at the base row's value, which only a recovery writes.
             let last = try db.query(
-                "SELECT last_seq FROM seqs WHERE scope = ? AND lane = ?", [.text(scope), .text(lane)]
+                """
+                SELECT last_seq FROM seqs WHERE (scope = ? AND lane = ?) OR (scope = '' AND lane = '')
+                ORDER BY scope DESC LIMIT 1
+                """, [.text(scope), .text(lane)]
             ) { $0.seq(0) }.first ?? 0
             try db.run(
                 "INSERT OR REPLACE INTO seqs(scope, lane, last_seq) VALUES(?, ?, ?)",

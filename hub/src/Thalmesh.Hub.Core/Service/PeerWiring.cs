@@ -17,7 +17,7 @@ internal static class PeerWiring
     {
         var runners = new List<Func<CancellationToken, Task>>();
         var owned = new List<IAsyncDisposable>();
-        var local = o.LocalAgent is null ? null : LocalAgent(o.LocalAgent);
+        var local = o.LocalAgent is null ? null : LocalAgent(o.LocalAgent, log);
         if (local is null)
         {
             log("hub-role lease loop off: no local_agent configured");
@@ -58,13 +58,13 @@ internal static class PeerWiring
     /// </summary>
     internal static Func<PeerLeaseSnapshot, bool> CaughtUpGate(RosterCopier copier) => snap => copier.CaughtUpWith(snap.Reachable);
 
-    private static NatsConnection LocalAgent(LocalAgentOptions a) => new(NatsOpts.Default with
+    private static NatsConnection LocalAgent(LocalAgentOptions a, Action<string> log) => LastingConnection.Create(NatsOpts.Default with
     {
         Url = a.Url,
         Name = "thalmesh-hub lease signer",
         AuthOpts = SeedFile.Read(a.SeedFile),
         InboxPrefix = LocalAgentLeaseSigner.InboxPrefix,
-    });
+    }, "local agent", log);
 
     private static PeerLinks? Links(HubScope s, ServiceScope opts, string node, Action<string> log)
     {

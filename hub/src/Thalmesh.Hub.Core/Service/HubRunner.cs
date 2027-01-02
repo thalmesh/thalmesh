@@ -34,7 +34,7 @@ public static class HubRunner
         var scopes = new List<HubScope>();
         var disposables = new List<IAsyncDisposable>();
         var host = new HostUsers(settings.Scopes.SelectMany(s => new[] { s.ServiceUser, s.StateUser }).Append(settings.SystemUser));
-        await using var sys = SystemConnection(settings, o);
+        await using var sys = SystemConnection(settings, o, log);
         try
         {
             foreach (var sc in o.Scopes)
@@ -89,11 +89,11 @@ public static class HubRunner
         }
     }
 
-    private static NATS.Client.Core.NatsConnection SystemConnection(HubSettings settings, ServiceOptions o) => new(NATS.Client.Core.NatsOpts.Default with
+    private static NATS.Client.Core.NatsConnection SystemConnection(HubSettings settings, ServiceOptions o, Action<string> log) => LastingConnection.Create(NATS.Client.Core.NatsOpts.Default with
     {
         Url = "nats://" + settings.Listen,
         Name = "thalmesh-hub system",
         AuthOpts = SeedFile.Read(o.SystemSeedFile),
         InboxPrefix = Config.AccountWriter.SystemInboxPrefix,
-    });
+    }, "hub server, system", log);
 }

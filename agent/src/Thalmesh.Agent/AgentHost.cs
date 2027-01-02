@@ -100,25 +100,25 @@ public static class AgentHost
     private static async Task<AgentConnections> ConnectAllAsync(AgentConfig config, List<NatsConnection> opened, CancellationToken ct)
     {
         var url = "nats://" + config.Listen;
-        async Task<NatsConnection> Open(string seed, string inbox)
+        async Task<NatsConnection> Open(string what, string seed, string inbox)
         {
-            var connection = await ConnectAsync(url, seed, inbox, ct);
+            var connection = await ConnectAsync(url, what, seed, inbox, ct);
             opened.Add(connection);
             return connection;
         }
 
         // The node server is a service of its own and may still be starting: wait for it instead of exiting.
         var agent = await ConnectRetry.UntilConnectedAsync(
-            _ => Open(ConfigLoader.AgentStateSeedFile(config), "_INBOX_agent"),
+            _ => Open("AGENT", ConfigLoader.AgentStateSeedFile(config), "_INBOX_agent"),
             e => e is NatsException,
             TimeProvider.System,
             (e, wait) => Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"thalmesh-agent: node server at {url} not reachable ({e.Message}), retry in {wait.TotalSeconds:0} s")),
             ct);
-        var local = await Open(ConfigLoader.AgentSeedFile(config), "_INBOX_agent");
+        var local = await Open("LOCAL", ConfigLoader.AgentSeedFile(config), "_INBOX_agent");
         var scopes = new Dictionary<string, INatsConnection>();
         foreach (var scope in config.Scopes)
         {
-            scopes[scope.Scope] = await Open(ConfigLoader.ScopeSeedFile(config, scope), "_INBOX_" + scope.Mailbox);
+            scopes[scope.Scope] = await Open(scope.Scope, ConfigLoader.ScopeSeedFile(config, scope), "_INBOX_" + scope.Mailbox);
         }
 
         return new AgentConnections(agent, local, scopes);
@@ -152,16 +152,15 @@ public static class AgentHost
         return missing is null;
     }
 
-    private static async Task<NatsConnection> ConnectAsync(string url, string seedFile, string inboxPrefix, CancellationToken ct)
+    private static async Task<NatsConnection> ConnectAsync(string url, string what, string seedFile, string inboxPrefix, CancellationToken ct)
     {
-        var connection = new NatsConnection(NatsOpts.Default with
+        var connection = LastingConnection.Create(NatsOpts.Default with
         {
             Url = url,
             AuthOpts = NatsAuthOpts.Default with { NKey = ConfigLoader.PublicOf(seedFile), Seed = ConfigLoader.ReadSeed(seedFile) },
             InboxPrefix = inboxPrefix,
             SerializerRegistry = RawRegistry.Instance,
-            MaxReconnectRetry = -1,
-        });
+        }, "node server, " + what, new StderrAgentLog().Info);
         try
         {
             await connection.ConnectAsync().AsTask().WaitAsync(ct);

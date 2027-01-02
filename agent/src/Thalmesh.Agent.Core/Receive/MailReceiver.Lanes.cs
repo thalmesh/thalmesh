@@ -201,8 +201,16 @@ public sealed partial class MailReceiver
         }
     }
 
-    // After a restart: filed but undelivered Bodies at or below a lane's saved floor were released before the crash
-    // and go to the head of the lane, in seq order; the others go back into the tracker, whose result is applied.
+    // Drops what is held in memory, so that the next call rebuilds it from INBOX and LANES.
+    private void Forget()
+    {
+        laneStates.Clear();
+        unorderedRetry.Clear();
+        loaded = false;
+    }
+
+    // After a restart or a failed filing: filed but undelivered Bodies at or below a lane's saved floor were released
+    // earlier and go to the head of the lane, in seq order; the others go back into the tracker, whose result is applied.
     // Recovery counts as done only when it completed, so a storage error retries it on the next call.
     private async Task LoadAsync(CancellationToken ct)
     {
@@ -235,8 +243,7 @@ public sealed partial class MailReceiver
         }
         catch
         {
-            laneStates.Clear();
-            unorderedRetry.Clear();
+            Forget();
             throw;
         }
 
