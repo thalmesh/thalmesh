@@ -41,8 +41,14 @@ public sealed class SendService(EnvelopeFactory factory, OutboxSender outbox, Id
                 return SendReply.Reject("envelope id collision");
             }
 
-            if (hash is null || await RememberAsync(request.Scope, hash, reply, ct))
+            if (hash is null)
             {
+                return reply;
+            }
+
+            if (await RememberAsync(request.Scope, hash, reply, ct))
+            {
+                await ForgetIfGivenUpAsync(request.Scope, hash, entry.Id, reply.EnvelopeId, ct);
                 return reply;
             }
 
@@ -76,6 +82,17 @@ public sealed class SendService(EnvelopeFactory factory, OutboxSender outbox, Id
         return false;
     }
 
+    // The entry can be given up before its key is written (a revoked addressee at once, a pass meanwhile); the outbox
+    // found no key to forget then.
+    private async Task ForgetIfGivenUpAsync(string scope, string hash, string id, byte[] envelopeId, CancellationToken ct)
+    {
+        var state = await outbox.StateAsync(scope, id, ct);
+        if (state.Phase is DeliveryPhase.Dropped or DeliveryPhase.Expired)
+        {
+            await idempotency.ForgetAsync(scope, hash, envelopeId, ct);
+        }
+    }
+
     // Puts back the OUTBOX_IDEM entries a crash between the OUTBOX write and the OUTBOX_IDEM write left out.
     private async Task RebuildAsync(CancellationToken ct)
     {
@@ -90,6 +107,7 @@ public sealed class SendService(EnvelopeFactory factory, OutboxSender outbox, Id
             {
                 var reply = new SendReply(Convert.FromHexString(entry.Id), entry.Seq, SendState.Queued, string.Empty);
                 await idempotency.PutAsync(entry.Scope, entry.IdemHash!, reply, ct);
+                await ForgetIfGivenUpAsync(entry.Scope, entry.IdemHash!, entry.Id, reply.EnvelopeId, ct);
             }
         }
 

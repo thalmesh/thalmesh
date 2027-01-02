@@ -32,6 +32,15 @@ public sealed class IdempotencyStore(IKvBucket bucket)
         return bucket.PutAsync(Key(scope, hash), value, ct);
     }
 
+    /// <summary>Forgets a key hash, but only while it still names this envelope.</summary>
+    public async Task ForgetAsync(string scope, string hash, byte[] envelopeId, CancellationToken ct = default)
+    {
+        if (await GetAsync(scope, hash, ct) is { } held && held.EnvelopeId.AsSpan().SequenceEqual(envelopeId))
+        {
+            await bucket.DeleteAsync(Key(scope, hash), ct);
+        }
+    }
+
     /// <summary>Lowercase hex SHA-256 of an idempotency key.</summary>
     public static string Hash(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 

@@ -39,9 +39,10 @@ public sealed class AgentRuntime
         events = new DeliveryEventPublisher(local);
         var jsByScope = scopes.ToDictionary(s => s.Key, s => (INatsJSContext)new NatsJSContext(s.Value));
         var publisher = new JetStreamPublisher(scope => jsByScope.GetValueOrDefault(scope), options.PublishTimeout);
-        Outbox = new OutboxSender(new OutboxStore(storage.Outbox), publisher, clock, null, events);
+        var idempotency = new IdempotencyStore(storage.OutboxIdem);
+        Outbox = new OutboxSender(new OutboxStore(storage.Outbox), publisher, clock, null, events, idempotency);
         var factory = new EnvelopeFactory(rosters, crypto, new SendCounter(storage.OutboxSeq), clock);
-        Send = new SendService(factory, Outbox, new IdempotencyStore(storage.OutboxIdem));
+        Send = new SendService(factory, Outbox, idempotency);
         Receiver = new MailReceiver(
             rosters,
             crypto,

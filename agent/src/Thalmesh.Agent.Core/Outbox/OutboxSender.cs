@@ -1,3 +1,5 @@
+using Thalmesh.Agent.Send;
+
 namespace Thalmesh.Agent.Outbox;
 
 /// <summary>
@@ -10,7 +12,8 @@ public sealed partial class OutboxSender(
     IEnvelopePublisher publisher,
     TimeProvider clock,
     OutboxOptions? options = null,
-    IDeliveryEvents? events = null)
+    IDeliveryEvents? events = null,
+    IdempotencyStore? idempotency = null)
 {
     private readonly OutboxOptions opts = options ?? new OutboxOptions();
     private readonly IDeliveryEvents sink = events ?? NoDeliveryEvents.Instance;
@@ -218,6 +221,13 @@ public sealed partial class OutboxSender(
 
     private async Task SettleAsync(OutboxEntry entry, DeliveryPhase phase, string reason, CancellationToken ct)
     {
+        // Only an acked message keeps its key: a repeat of one given up must send. The key goes first, so a crash in
+        // between leaves the entry, which puts the key back at start and gives it up again.
+        if (phase is not DeliveryPhase.Acked && entry.IdemHash is { } hash && idempotency is not null)
+        {
+            await idempotency.ForgetAsync(entry.Scope, hash, Convert.FromHexString(entry.Id), ct);
+        }
+
         await store.RemoveAsync(entry.Key, ct);
         cache.Remove(entry.Key);
         kick.Remove(entry.Key);

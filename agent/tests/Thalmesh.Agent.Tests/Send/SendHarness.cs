@@ -22,7 +22,8 @@ internal sealed class SendHarness
         Work = new FakeRoster("work", "node-a").With("node-a", "mbx00000000wka").With("node-c", "mbx00000000wkc");
         Roster.Others["work"] = Work;
         Crypto = new PlainCrypto("node-a");
-        Outbox = new OutboxSender(new OutboxStore(OutboxBucket), new FakePublisher(), Clock);
+        Outbox = new OutboxSender(
+            new OutboxStore(OutboxBucket), new FakePublisher(), Clock, idempotency: new IdempotencyStore(IdemBucket));
         Factory = new EnvelopeFactory(Roster, Crypto, new SendCounter(SeqBucket), Clock);
         Service = new SendService(Factory, Outbox, new IdempotencyStore(IdemBucket));
     }
