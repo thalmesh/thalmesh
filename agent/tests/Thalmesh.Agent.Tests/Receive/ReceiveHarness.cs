@@ -30,6 +30,7 @@ internal sealed class ReceiveHarness
         Crypto = new PlainCrypto("node-a");
         Crypto.OwnKeys.Add(Convert.ToHexStringLower(FakeRoster.KeyIdOf("scope-a", "node-a")));
         senderFactory = new EnvelopeFactory(senderRoster, new PlainCrypto("node-b"), new SendCounter(new MemoryKvBucket("SEQ")), Clock);
+        Inbox = new LostReplyBucket(InboxBucket);
         Outbox = new OutboxSender(new OutboxStore(OutboxBucket), AckPublisher, Clock);
         Receiver = NewReceiver();
     }
@@ -45,6 +46,9 @@ internal sealed class ReceiveHarness
     public FakePublisher AckPublisher { get; } = new();
 
     public MemoryKvBucket InboxBucket { get; } = new("INBOX");
+
+    /// <summary>INBOX as the receiver sees it.</summary>
+    public LostReplyBucket Inbox { get; }
 
     public MemoryKvBucket LanesBucket { get; } = new("LANES");
 
@@ -112,7 +116,7 @@ internal sealed class ReceiveHarness
     private MailReceiver NewReceiver() => new(
         Roster,
         Crypto,
-        new InboxStore(InboxBucket),
+        new InboxStore(Inbox),
         new LaneStore(LanesBucket),
         Delivery,
         new AckBatcher(new EnvelopeFactory(Roster, Crypto, new SendCounter(new MemoryKvBucket("SEQ")), Clock), AckPublisher, Clock),

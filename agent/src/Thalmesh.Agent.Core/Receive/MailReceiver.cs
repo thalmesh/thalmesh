@@ -54,7 +54,17 @@ public sealed partial class MailReceiver(
             }
 
             await outbox.SignOfLifeAsync(body.Scope, body.Node, ct);
-            return await FileAsync(body, signerKeyId, ct);
+            try
+            {
+                return await FileAsync(body, signerKeyId, ct);
+            }
+            catch
+            {
+                // It may be filed and not delivered: INBOX may hold it although the answer to the create was lost.
+                // The redelivery is only a duplicate, so take up from INBOX again what waits for LOCAL_IN.
+                Forget();
+                throw;
+            }
         }
         finally
         {
