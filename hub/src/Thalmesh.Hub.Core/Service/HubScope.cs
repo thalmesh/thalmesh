@@ -41,7 +41,7 @@ public sealed class HubScope : IAsyncDisposable
     public static async Task<HubScope> OpenAsync(string url, ServiceScope o, TimeProvider clock, HostUsers host, Action<string> log, CancellationToken ct)
     {
         var root = RootKey(o);
-        var s = new HubScope(o.Scope, Connect(url, o.Scope, o.SeedFile), Connect(url, o.Scope + "-hub", o.StateSeedFile));
+        var s = new HubScope(o.Scope, Connect(url, o.Scope, o.SeedFile, log), Connect(url, o.Scope + "-hub", o.StateSeedFile, log));
         var scopeJs = new NatsJSContext(s.Service);
         var stateJs = new NatsJSContext(s.State);
         await HubBuckets.EnsureAsync(scopeJs, stateJs, o.Scope, ct);
@@ -92,7 +92,7 @@ public sealed class HubScope : IAsyncDisposable
             : throw new InvalidDataException($"scope {o.Scope}: root_public_key is not a P-256 point (SEC1 uncompressed, base64)");
     }
 
-    private static NatsConnection Connect(string url, string name, string seedFile) => new(NatsOpts.Default with
+    private static NatsConnection Connect(string url, string name, string seedFile, Action<string> log) => LastingConnection.Create(NatsOpts.Default with
     {
         Url = url,
         Name = "thalmesh-hub " + name,
@@ -100,5 +100,5 @@ public sealed class HubScope : IAsyncDisposable
 
         // The hub API answers only _INBOX_* reply subjects; the service's own requests (the lease loop) use this one.
         InboxPrefix = ServiceInboxPrefix,
-    });
+    }, "hub server, " + name, log);
 }

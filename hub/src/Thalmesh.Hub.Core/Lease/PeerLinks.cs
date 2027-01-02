@@ -190,7 +190,7 @@ public sealed class PeerLinks : IPeerRequests, IAsyncDisposable
     {
         if (!peers.TryGetValue(url, out var c))
         {
-            c = new NatsConnection(PeerOpts(url));
+            c = LastingConnection.Create(PeerOpts(url), "peer " + url, log);
             peers[url] = c;
         }
 

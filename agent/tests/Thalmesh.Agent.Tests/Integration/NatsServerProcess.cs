@@ -139,6 +139,9 @@ internal sealed class NatsServerProcess : IDisposable
         }
     }
 
+    /// <summary>Tells the server to read its config file again (SIGHUP); it does not wait until it has.</summary>
+    public void Reload() => Signal("-HUP");
+
     /// <summary>What the server logged so far; empty when it ended before it opened its log.</summary>
     public string Log() => File.Exists(Path.Combine(Dir, "server.log")) ? File.ReadAllText(Path.Combine(Dir, "server.log")) : string.Empty;
 
