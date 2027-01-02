@@ -5,9 +5,10 @@ import Foundation
 /// what an older version or a store that does not keep the slot gives back) are published as they come.
 extension Outbox {
     /// Publishes `entry` for the first time, after the lines of its lane that no hub has yet; it stays filed when
-    /// one of them is not taken now.
+    /// one of them is not taken now. A once message that has to stay filed is not sent: it is published a single
+    /// time, in its turn, or not at all.
     func publishAfterItsLane(_ entry: OutboxEntry, now: Int64) async throws {
-        guard let slot = entry.slot, !entry.once else {
+        guard let slot = entry.slot else {
             try await publish(entry, schedule: .restart(Self.firstInterval), now: now)
             return
         }
@@ -15,7 +16,7 @@ extension Outbox {
             $0.node == entry.node && $0.slot?.lane == slot.lane && ($0.slot?.seq ?? 0) <= slot.seq
         }
         try await publishInLaneOrder(ahead, now: now) {
-            isUnsent($0, now: now) ? .restart(Self.firstInterval) : nil
+            $0.envelopeID == entry.envelopeID || isUnsent($0, now: now) ? .restart(Self.firstInterval) : nil
         }
     }
 
