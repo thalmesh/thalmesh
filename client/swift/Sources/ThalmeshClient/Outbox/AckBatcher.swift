@@ -63,7 +63,7 @@ public actor AckBatcher {
     public func flushDue(now: Int64) async {
         for node in Array(pending.keys) {
             // A flush awaits, so another batch may have been restarted for a later node meanwhile.
-            if let since = pending[node]?.since, now - since >= Self.maxDelay {
+            if let since = pending[node]?.since, hasElapsed(Self.maxDelay, since: since, now: now) {
                 await flush(node: node, now: now)
             }
         }

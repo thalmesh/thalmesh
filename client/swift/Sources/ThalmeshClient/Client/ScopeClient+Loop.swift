@@ -82,6 +82,6 @@ extension ScopeClient {
         guard let last else {
             return true
         }
-        return now - last >= interval
+        return hasElapsed(interval, since: last, now: now)
     }
 }
