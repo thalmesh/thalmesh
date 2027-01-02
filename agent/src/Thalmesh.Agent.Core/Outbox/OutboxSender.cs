@@ -49,7 +49,16 @@ public sealed partial class OutboxSender(
                 return true;
             }
 
-            return await store.AddAsync(entry, ct) && cache.TryAdd(entry.Key, entry);
+            try
+            {
+                return await store.AddAsync(entry, ct) && cache.TryAdd(entry.Key, entry);
+            }
+            catch
+            {
+                // The write may have happened and only its reply got lost: read the bucket again before going on.
+                loaded = false;
+                throw;
+            }
         },
         ct);
 
