@@ -11,24 +11,37 @@ public sealed partial class MailReceiver
     private const long LinkLapseMs = 30_000;
 
     private readonly Dictionary<string, long> heard = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> restartedAt = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Whether the puller reports the hubs it hears (<see cref="HeardAsync"/>); the gap wait then stands still
-    /// while a scope has none.
+    /// Whether the puller reports the hubs it hears (<see cref="HeardAsync"/>). A gap is then given up only when a
+    /// hub has just answered, never by the tick alone.
     /// </summary>
     public bool TracksLink { get; set; }
 
-    /// <summary>A hub of scope answered a pull. Called before its messages are handled.</summary>
-    public async Task HeardAsync(string scope, CancellationToken ct = default)
+    /// <summary>
+    /// A hub of scope answered. Called before its messages are handled, and with drained once it has no more for
+    /// us: only then are the gaps whose wait is over given up.
+    /// </summary>
+    public async Task HeardAsync(string scope, bool drained = false, CancellationToken ct = default)
     {
         await gate.WaitAsync(ct);
         try
         {
             await LoadAsync(ct);
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-            if (!heard.TryGetValue(scope, out var last) || now - last > LinkLapseMs)
+            var lanes = laneStates.Values.Where(l => l.Scope == scope);
+            if (drained)
             {
-                foreach (var lane in laneStates.Values.Where(l => l.Scope == scope))
+                foreach (var lane in lanes.Where(l => l.Waiting.Count > 0))
+                {
+                    lane.Release(lane.Tracker.Tick(now));
+                }
+            }
+            else if (!heard.TryGetValue(scope, out var last) || Math.Abs(now - last) > LinkLapseMs)
+            {
+                restartedAt[scope] = now;
+                foreach (var lane in lanes)
                 {
                     lane.Restart(now);
                 }
@@ -41,7 +54,4 @@ public sealed partial class MailReceiver
             gate.Release();
         }
     }
-
-    private bool Linked(string scope, long now) =>
-        !TracksLink || (heard.TryGetValue(scope, out var last) && Math.Abs(now - last) <= LinkLapseMs);
 }

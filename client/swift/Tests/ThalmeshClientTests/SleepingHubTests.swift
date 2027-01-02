@@ -52,6 +52,20 @@ final class SleepingHubTests: TransportTestCase {
         XCTAssertNil(current)
     }
 
+    /// nats.swift ends an unanswered pull without an error a second after `expires`, before our own limit when
+    /// `connectTimeout` is longer: that is no answer from the hub either.
+    func testAPullNobodyAnsweredIsNotAnEmptyMailbox() async throws {
+        let user = try HubUser.make()
+        let hub = try await startedHub(users: [user])
+        let transport = try transport(config(hubs: [hub.url], user: user, connectTimeout: 5))
+        try await transport.connect()
+        hub.pause()
+        do {
+            _ = try await transport.fetch()
+            XCTFail("fetched from a sleeping hub")
+        } catch ThalmeshClientError.notConnected {}
+    }
+
     func testCloseForgetsTheLink() async throws {
         let user = try HubUser.make()
         let hub = try await startedHub(users: [user])

@@ -18,6 +18,7 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
     private readonly Dictionary<(string Scope, string Hub, string Consumer), INatsJSConsumer> consumers = [];
     private readonly HashSet<(string Scope, string Hub, string Consumer)> failing = [];
     private readonly Dictionary<string, long> failures = new(StringComparer.Ordinal);
+    private readonly Dictionary<INatsJSConsumer, long> proved = [];
 
     /// <summary>Failed pulls per scope since start (every failure counts, though each is logged only once).</summary>
     public IReadOnlyDictionary<string, long> Failures
@@ -39,6 +40,9 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
     /// is given up after this and made again; the client library has no limit of its own for a no-wait fetch.
     /// </summary>
     public TimeSpan AnswerWait { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How often an empty mailbox asks its hub for a real answer.</summary>
+    public TimeSpan ProofEvery { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Pulls until cancelled.</summary>
     public async Task RunAsync(CancellationToken ct)
@@ -129,6 +133,20 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
         }
     }
 
+    // Asks the hub about the consumer, at most every ProofEvery; throws when it does not answer.
+    private async Task<bool> ProveAsync(INatsJSConsumer consumer, CancellationToken ct)
+    {
+        var now = Environment.TickCount64;
+        if (proved.TryGetValue(consumer, out var last) && now - last < ProofEvery.TotalMilliseconds)
+        {
+            return false;
+        }
+
+        await consumer.RefreshAsync(ct);
+        proved[consumer] = now;
+        return true;
+    }
+
     // Every message of the batch is filed first, then the e2e acks go out, and only then the mailbox acks: a crash
     // before the e2e acks leaves the messages unacked, so the hub redelivers and they are re-acked. A failure while
     // handling one message still flushes and acks the ones handled before it.
@@ -148,7 +166,7 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
                 answer.CancelAfter(Timeout.InfiniteTimeSpan);
                 if (handled.Count == 0)
                 {
-                    await receiver.HeardAsync(scope, ct);
+                    await receiver.HeardAsync(scope, false, ct);
                 }
 
                 await receiver.HandleAsync(msg.Subject, msg.Data ?? [], ct);
@@ -156,7 +174,16 @@ public sealed class MailboxPuller(IRosters rosters, IReadOnlyList<string> scopes
                 answer.CancelAfter(AnswerWait);
             }
 
-            await receiver.HeardAsync(scope, ct);
+            // A no-wait fetch ends with nothing also when the hub is gone: then only a request it answers counts.
+            if (handled.Count == 0 && await ProveAsync(consumer, answer.Token))
+            {
+                await receiver.HeardAsync(scope, false, ct);
+                await receiver.HeardAsync(scope, true, ct);
+            }
+            else if (handled.Count > 0 && handled.Count < Batch)
+            {
+                await receiver.HeardAsync(scope, true, ct);
+            }
         }
         catch (OperationCanceledException) when (answer.IsCancellationRequested && !ct.IsCancellationRequested)
         {

@@ -148,7 +148,14 @@ public actor NatsMailboxTransport: MailboxTransport {
         let batch = config.fetchBatch
         let expires = config.fetchExpires
         let mails = try await perform(timeout: expires + config.connectTimeout, dropOnAnyError: true) { link in
-            try await link.fetch(batch: batch, expires: expires)
+            let started = ContinuousClock.now
+            let mails = try await link.fetch(batch: batch, expires: expires)
+            // A hub answers an empty pull by `expires`. nats.swift gives up by itself, without an error, a second
+            // later; an empty result that late came from no hub.
+            if mails.isEmpty, !Task.isCancelled, ContinuousClock.now - started >= .seconds(expires + 0.95) {
+                throw ThalmeshClientError.notConnected
+            }
+            return mails
         }
         // A cancelled pull ends quietly with what it had; messages already received are not thrown away.
         if mails.isEmpty, Task.isCancelled {

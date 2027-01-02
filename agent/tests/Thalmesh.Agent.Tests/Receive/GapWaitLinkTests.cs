@@ -14,6 +14,13 @@ public sealed class GapWaitLinkTests
         return h;
     }
 
+    // A hub answers with nothing more to give.
+    private static async Task AnsweredAsync(ReceiveHarness h)
+    {
+        await h.Receiver.HeardAsync("scope-a");
+        await h.Receiver.HeardAsync("scope-a", drained: true);
+    }
+
     // One tick a step, hearing the hub before each.
     private static async Task LinkedAsync(ReceiveHarness h, TimeSpan total)
     {
@@ -21,7 +28,7 @@ public sealed class GapWaitLinkTests
         for (var waited = TimeSpan.Zero; waited < total; waited += step)
         {
             h.Clock.Advance(step);
-            await h.Receiver.HeardAsync("scope-a");
+            await AnsweredAsync(h);
             await h.Receiver.TickAsync();
         }
     }
@@ -32,7 +39,7 @@ public sealed class GapWaitLinkTests
         var h = await HeldBehindAGapAsync();
 
         await h.TickAsync(TimeSpan.FromMinutes(5)); // awake again, no hub heard yet
-        await h.Receiver.HeardAsync("scope-a");
+        await AnsweredAsync(h);
         await h.TickAsync(TimeSpan.FromSeconds(1));
 
         Assert.Empty(h.Delivery.Delivered);
@@ -66,5 +73,16 @@ public sealed class GapWaitLinkTests
         await h.TickAsync(TimeSpan.FromSeconds(1));
 
         Assert.Empty(h.Delivery.Delivered);
+    }
+
+    [Fact]
+    public async Task A_link_lost_late_in_the_wait_does_not_end_it()
+    {
+        var h = await HeldBehindAGapAsync();
+        await LinkedAsync(h, TimeSpan.FromSeconds(40));
+
+        await h.TickAsync(TimeSpan.FromSeconds(25)); // past the 60 s, no hub since 25 s
+
+        Assert.Equal(0, h.Receiver.Counters.Skipped);
     }
 }

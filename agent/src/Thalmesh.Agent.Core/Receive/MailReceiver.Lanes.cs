@@ -35,7 +35,7 @@ public sealed partial class MailReceiver
 
             foreach (var lane in laneStates.Values)
             {
-                if (lane.Waiting.Count > 0 && Linked(lane.Scope, now))
+                if (lane.Waiting.Count > 0 && !TracksLink)
                 {
                     lane.Release(lane.Tracker.Tick(now));
                 }
@@ -236,8 +236,9 @@ public sealed partial class MailReceiver
                     continue;
                 }
 
-                // The wait starts now: the time this agent did not run does not count.
-                lane.Offer(record.Seq, key, record.DeadlineMs, clock.GetUtcNow().ToUnixTimeMilliseconds());
+                // Not from the filing when the waits of the scope were started anew since.
+                var since = Math.Max(record.FiledAtMs, restartedAt.GetValueOrDefault(lane.Scope));
+                lane.Offer(record.Seq, key, record.DeadlineMs, since);
             }
         }
         catch
