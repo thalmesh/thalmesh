@@ -2,8 +2,9 @@ import Foundation
 
 /// Keeps hold of objects that must not be freed yet.
 ///
-/// nats.swift 0.5.0 aborts debug builds when a client with a pending flush or close is freed (SwiftNIO's
-/// leaked-promise check). A link whose close timed out is parked here instead. At most `limit` are kept; the
+/// nats.swift 0.5.0 aborts debug builds when a client with a pending ping, flush or close is freed (SwiftNIO's
+/// leaked-promise check). A link whose close timed out, or that was given up without a flush, is parked here
+/// instead. At most `limit` are kept; the
 /// oldest are let go beyond that.
 final class LinkGraveyard: @unchecked Sendable {
     /// The graveyard the hub links use.
