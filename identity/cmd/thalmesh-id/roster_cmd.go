@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/thalmesh/thalmesh-messaging/go/thalmeshv1"
@@ -103,6 +104,26 @@ func holdsScope(snap rosterdir.Snapshot) (string, bool) {
 	return "", false
 }
 
+// mustRead refuses to decide around a scope or revocation file that is broken:
+// one that does not parse, is no record (an empty file is one), or a scope
+// record the root did not sign. What is left would give an older scope version,
+// or a revoked key as valid. Revoking a node does not ask, so that stays
+// possible. A revocation the rules ignore on purpose is not broken.
+func mustRead(snap rosterdir.Snapshot, rejected []roster.Rejected) error {
+	broken := slices.Clone(snap.Unreadable)
+	for _, r := range rejected {
+		if r.Rule == "R1" || r.Rule == "S1" {
+			broken = append(broken, snap.Keys[r.Index])
+		}
+	}
+	for _, k := range broken {
+		if k == rosterdir.ScopeKey() || strings.HasPrefix(k, rosterdir.ScopeKey()+".") || strings.HasPrefix(k, "revoked.") {
+			return fmt.Errorf("the roster file %s is broken: restore it first", k)
+		}
+	}
+	return nil
+}
+
 func rosterAddAdmin(e env, args []string) error {
 	f, root, err := parseRootSigned("roster add-admin", args, true)
 	if err != nil {
@@ -118,8 +139,11 @@ func rosterSetHubs(e env, args []string) error {
 		return err
 	}
 	d := rosterdir.Dir{Path: f.dir}
-	r, _, _, err := d.Load(roster.RootKey{Scope: f.scope, PublicKey: root.PublicKey()}, e.now().UnixMilli())
+	r, rejected, snap, err := d.Load(roster.RootKey{Scope: f.scope, PublicKey: root.PublicKey()}, e.now().UnixMilli())
 	if err != nil {
+		return err
+	}
+	if err := mustRead(snap, rejected); err != nil {
 		return err
 	}
 	version := r.ScopeRecord().GetVersion() + 1
