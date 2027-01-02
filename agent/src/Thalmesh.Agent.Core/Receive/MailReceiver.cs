@@ -174,13 +174,24 @@ public sealed partial class MailReceiver(
             SignerKeyId = signerKeyId,
             Body = body.ToByteArray(),
         };
-        if (!await inbox.FileAsync(key, record, ct))
+        try
         {
-            return Duplicate(body, id);
+            if (!await inbox.FileAsync(key, record, ct))
+            {
+                return Duplicate(body, id);
+            }
+
+            Counters.Filed++;
+            await PlaceAsync(lane, key, record, now, ct);
+        }
+        catch
+        {
+            // It may be filed and not delivered: INBOX may hold it although the answer to the create was lost.
+            // The redelivery is only a duplicate, so take up from INBOX again what waits for LOCAL_IN.
+            Forget();
+            throw;
         }
 
-        Counters.Filed++;
-        await PlaceAsync(lane, key, record, now, ct);
         acks.Add(body.Scope, body.Node, id);
         return ReceiveOutcome.Filed;
     }
