@@ -35,7 +35,7 @@ public sealed partial class MailReceiver
 
             foreach (var lane in laneStates.Values)
             {
-                if (lane.Waiting.Count > 0)
+                if (lane.Waiting.Count > 0 && !TracksLink)
                 {
                     lane.Release(lane.Tracker.Tick(now));
                 }
@@ -86,8 +86,7 @@ public sealed partial class MailReceiver
             return;
         }
 
-        lane.Waiting[record.Seq] = key;
-        lane.Release(lane.Tracker.Offer(record.Seq, record.DeadlineMs, arrivedMs));
+        lane.Offer(record.Seq, key, record.DeadlineMs, arrivedMs);
         await DrainAsync(lane, ct);
     }
 
@@ -237,8 +236,12 @@ public sealed partial class MailReceiver
                     continue;
                 }
 
-                lane.Waiting[record.Seq] = key;
-                lane.Release(lane.Tracker.Offer(record.Seq, record.DeadlineMs, record.FiledAtMs));
+                // The time this agent did not run does not count. A reload while it runs keeps the filing time,
+                // unless the waits of the scope were started anew since.
+                var since = !TracksLink ? record.FiledAtMs
+                    : restartedAt.TryGetValue(lane.Scope, out var again) ? Math.Max(record.FiledAtMs, again)
+                    : clock.GetUtcNow().ToUnixTimeMilliseconds();
+                lane.Offer(record.Seq, key, record.DeadlineMs, since);
             }
         }
         catch

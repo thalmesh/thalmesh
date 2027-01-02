@@ -22,6 +22,16 @@ struct Lane {
         waiting.isEmpty && usedUp.isEmpty
     }
 
+    /// Starts the gap waits anew, as if everything held had arrived at `now`; returns what that releases.
+    mutating func restartWaits(now: Int64) -> [TMLaneResult] {
+        tracker = TMLaneTracker(floor: floor)
+        var results: [TMLaneResult] = []
+        for seq in Set(waiting.keys).union(usedUp).sorted() {
+            results.append(tracker.offer(seq: seq, deadline: waiting[seq]?.deadline ?? Int64.max, now: now))
+        }
+        return results
+    }
+
     /// Whether the seq is waiting or used up already.
     func holds(_ seq: UInt64) -> Bool {
         waiting[seq] != nil || usedUp.contains(seq)

@@ -9,7 +9,7 @@ extension Receiver {
         guard await ensureRestored(now: now) else {
             return
         }
-        for key in Array(lanes.keys) {
+        for key in Array(lanes.keys) where isLinked(now: now) {
             let result = lanes[key]!.tracker.tick(now: now)
             release(result, lane: key, now: now)
             evictIfIdle(key)

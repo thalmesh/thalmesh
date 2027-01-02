@@ -4,4 +4,5 @@ import Foundation
 struct WaitingEnvelope {
     let key: String
     let bytes: Int
+    let deadline: Int64
 }

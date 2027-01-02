@@ -33,6 +33,8 @@ public actor Receiver {
     var restoreTask: Task<Void, Never>?
     var restoreCursor: InboxCursor?
     var lastPrune: Int64?
+    var lastLinked: Int64?
+    var firstLink = true
     var counters: [String: Int] = [:]
 
     /// Creates a receiver for the scope of `roster`, which must already be verified (`Roster.load`).
