@@ -17,4 +17,12 @@ extension SQLiteOutboxStore: KeyedOutboxStore {
                 [.text(entry.scope), .text(key), .blob(entry.envelopeID), .int(filed)])
         }
     }
+
+    func removeDropped(scope: String, envelopeID: Data) throws -> OutboxEntry? {
+        try db.transaction {
+            try db.run(
+                "DELETE FROM idempotency WHERE scope = ? AND envelope_id = ?", [.text(scope), .blob(envelopeID)])
+            return try removeEntry(scope: scope, envelopeID: envelopeID)
+        }
+    }
 }

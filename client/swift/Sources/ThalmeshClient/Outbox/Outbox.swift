@@ -71,7 +71,8 @@ public actor Outbox {
     ///
     /// `idempotencyKey` names the message for a caller that may send it again, after a kill for instance. A send
     /// with a key that filed a message in the last 7 days files nothing and returns that message's envelope id,
-    /// also when it was acked meanwhile; its body and node are not compared. Nil or empty: no key. Only the
+    /// also when it was acked meanwhile; its body and node are not compared. A message that was given up without
+    /// an ack (expired, or its node revoked) no longer holds its key. Nil or empty: no key. Only the
     /// stores of this library remember keys; with another `OutboxStore` the key has no effect after the first
     /// send returned.
     @discardableResult
@@ -101,7 +102,13 @@ public actor Outbox {
         if let keyed = store as? any KeyedOutboxStore,
             let earlier = try await keyed.envelopeID(scope: scope, key: key, since: since)
         {
-            return earlier
+            // The resend pass may not have dropped it yet: a message that is given up is not the one to return.
+            guard let entry = try await store.entry(scope: scope, envelopeID: earlier),
+                let counter = dropReason(entry, now: now)
+            else {
+                return earlier
+            }
+            try await drop(entry, counter: counter)
         }
         return try await fileNew(body, to: node, now: now, key: key)
     }

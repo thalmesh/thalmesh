@@ -64,4 +64,12 @@ extension InMemoryOutboxStore: KeyedOutboxStore {
         keys[[entry.scope, key]] = (entry.envelopeID, filed)
         put(entry)
     }
+
+    func removeDropped(scope: String, envelopeID: Data) -> OutboxEntry? {
+        guard let entry = remove(scope: scope, envelopeID: envelopeID) else {
+            return nil
+        }
+        keys = keys.filter { $0.key.first != scope || $0.value.envelopeID != envelopeID }
+        return entry
+    }
 }
