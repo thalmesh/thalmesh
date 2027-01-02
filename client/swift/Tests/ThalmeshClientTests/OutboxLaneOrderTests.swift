@@ -22,15 +22,33 @@ final class OutboxLaneOrderTests: XCTestCase {
         XCTAssertEqual(published, [1, 2])
     }
 
-    func testAResendPassBringsTheWaitingLinesAfterTheRefusedOne() async throws {
+    func testAOnceLineDoesNotPassAnUnsentOne() async throws {
         let f = try SenderFixture()
         let transport = FakeTransport()
         let outbox = f.outbox(store: InMemoryOutboxStore(), transport: transport)
         await transport.setFailing(true)
         try await outbox.send(f.body(lane: "chat"), to: "node-b", now: t0)
+        await transport.setFailing(false)
+        var once = f.body(lane: "chat")
+        once.once = true
+        try await outbox.send(once, to: "node-b", now: t0 + 1)
+        let published = try await seqs(f, transport)
+        XCTAssertEqual(published, [1, 2])
+    }
+
+    func testAResendPassBringsTheWaitingLinesAfterTheRefusedOne() async throws {
+        let f = try SenderFixture()
+        let store = InMemoryOutboxStore()
+        let transport = FakeTransport()
+        let outbox = f.outbox(store: store, transport: transport)
+        await transport.setFailing(true)
+        let first = try await outbox.send(f.body(lane: "chat"), to: "node-b", now: t0)
         try await outbox.send(f.body(lane: "chat"), to: "node-b", now: t0 + 1)
         await transport.setFailing(false)
-        try await outbox.resendDue(now: t0 + Outbox.firstInterval + 1)
+        // Only the first line is due: the second has to follow it, not wait for its own time.
+        _ = await store.markSent(
+            scope: "scope-a", envelopeID: first, lastSent: t0, schedule: .restart(1), attemptsDelta: 0)
+        try await outbox.resendDue(now: t0 + 2)
         let published = try await seqs(f, transport)
         XCTAssertEqual(published, [1, 2])
     }
