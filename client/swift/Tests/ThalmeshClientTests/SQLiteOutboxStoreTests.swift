@@ -98,6 +98,19 @@ final class SQLiteOutboxStoreTests: XCTestCase {
         XCTAssertEqual([next, after, newLane], [5001, 5002, 5001])
     }
 
+    /// The app can end, or the disk be full, after the damaged file was moved and before the new one has its base.
+    func testARecoveryThatWasCutShortIsFinishedAtTheNextOpen() async throws {
+        let url = try file()
+        try Data("moved aside".utf8).write(to: url.appendingPathExtension("corrupt-4000"))
+        let store = try SQLiteOutboxStore.openRecovering(url: url, clock: { Date(timeIntervalSince1970: 5) })
+        let first = try await store.nextSeq(scope: "scope-a", lane: "chat")
+        await store.close()
+        // Once a counter exists, a later open leaves them as they are.
+        let later = try SQLiteOutboxStore.openRecovering(url: url, clock: { Date(timeIntervalSince1970: 9) })
+        let next = try await later.nextSeq(scope: "scope-a", lane: "files")
+        XCTAssertEqual([first, next], [5001, 5001])
+    }
+
     func testADatabaseFromANewerVersionIsRefusedAndLeftAlone() async throws {
         let url = try file()
         let store = try SQLiteOutboxStore(url: url)

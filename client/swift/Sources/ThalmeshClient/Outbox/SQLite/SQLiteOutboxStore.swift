@@ -39,13 +39,15 @@ public actor SQLiteOutboxStore: OutboxStore {
         try self.init(url: url, recoveredFrom: nil)
     }
 
-    /// `seqBase`: every lane that has no counter yet starts above it.
+    /// `seqBase`: when there is no counter yet, every lane starts above it.
     init(url: URL, recoveredFrom: URL?, seqBase: UInt64? = nil) throws {
         let db = try SQLiteDatabase(path: url.path)
         do {
             try SQLiteSchema.configure(db, steps: Self.steps)
             if let seqBase {
-                try db.run("INSERT OR REPLACE INTO seqs(scope, lane, last_seq) VALUES('', '', ?)", [.seq(seqBase)])
+                try db.run(
+                    "INSERT INTO seqs(scope, lane, last_seq) SELECT '', '', ? WHERE NOT EXISTS(SELECT 1 FROM seqs)",
+                    [.seq(seqBase)])
             }
         } catch {
             db.close()  // release the file now, so recovery can move it aside
