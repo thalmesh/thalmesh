@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -9,10 +10,13 @@ import (
 
 // A file that does not parse may be the scope record or a revocation: nothing is decided from what is left.
 func TestNothingIsDecidedAroundAnUnreadableScopeOrRevocation(t *testing.T) {
-	for _, name := range []string{"scope", "revoked.damaged"} {
-		t.Run(name, func(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		damaged []byte
+	}{{"scope", []byte{0xff, 0xff, 0xff}}, {"scope", []byte{}}, {"revoked.damaged", []byte{0xff, 0xff, 0xff}}, {"revoked.empty", []byte{}}} {
+		name, damaged := c.name, c.damaged
+		t.Run(fmt.Sprintf("%s-%d", name, len(damaged)), func(t *testing.T) {
 			h, root := enrolledHub(t)
-			damaged := []byte{0xff, 0xff, 0xff}
 			if err := os.WriteFile(h.path("roster/"+name), damaged, 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -33,6 +37,12 @@ func TestNothingIsDecidedAroundAnUnreadableScopeOrRevocation(t *testing.T) {
 				"--root-pub", root, "--signer-key", h.path("root.key"), "--admin", keyIDOf(t, h, "admin.key"), "--drop-all-nodes")
 			if err == nil || !strings.Contains(err.Error(), name) {
 				t.Errorf("revoke --admin: %v", err)
+			}
+			_, err = h.run("", "roster", "add-admin", "--dir", h.path("roster"), "--scope", "scope-a",
+				"--root-key", h.path("root.key"), "--admin-pub", field(t, h.must("", "keygen", "--out", h.path("b.key")), "public_key"),
+				"--nats-user", natsUserFor("b.key"))
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("add-admin: %v", err)
 			}
 			after := dirBytes(t, h.path("roster"))
 			if len(after) != len(before) || !bytes.Equal(after[name], damaged) {

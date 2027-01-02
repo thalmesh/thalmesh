@@ -63,11 +63,11 @@ func revokeAdmin(e env, f revokeFlags, root roster.RootKey, d rosterdir.Dir, sig
 		return fmt.Errorf("--admin: %w", err)
 	}
 	now := e.now().UnixMilli()
-	r, _, snap, err := d.Load(root, now)
+	r, rejected, snap, err := d.Load(root, now)
 	if err != nil {
 		return err
 	}
-	if err := mustRead(snap); err != nil {
+	if err := mustRead(snap, rejected); err != nil {
 		return err
 	}
 	p := &planner{e: e, f: f, root: root, r: r, snap: snap, id: id, signer: signer, now: now,

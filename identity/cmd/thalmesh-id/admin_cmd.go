@@ -38,8 +38,11 @@ func putAdmin(e env, f rootSigned, root *idkey.PrivateKey, with ...write) error 
 	d := rosterdir.Dir{Path: f.dir}
 	rk := roster.RootKey{Scope: f.scope, PublicKey: root.PublicKey()}
 	now := e.now().UnixMilli()
-	before, _, snap, err := d.Load(rk, now)
+	before, rejected, snap, err := d.Load(rk, now)
 	if err != nil {
+		return err
+	}
+	if err := mustRead(snap, rejected); err != nil {
 		return err
 	}
 	sr, err := roster.Sign(root, thalmeshv1.RecordType_RECORD_TYPE_ADMIN, &thalmeshv1.AdminRecord{

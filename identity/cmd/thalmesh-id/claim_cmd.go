@@ -74,11 +74,11 @@ func rosterClaim(e env, args []string) error {
 		return err
 	}
 	now := e.now().UnixMilli()
-	r, _, snap, err := d.Load(root, now)
+	r, rejected, snap, err := d.Load(root, now)
 	if err != nil {
 		return err
 	}
-	if err := mustRead(snap); err != nil {
+	if err := mustRead(snap, rejected); err != nil {
 		return err
 	}
 	if !r.IsAdmin(admin.PublicKey().KeyID()) {
