@@ -108,7 +108,7 @@ public sealed partial class OutboxSender
             return (PassStep.Next, null);
         }
 
-        if ((kicked && now < nextKick) || Retries.Waiting(key, now))
+        if ((kicked && now < nextKick && nextKick - now <= opts.KickEvery) || Retries.Waiting(key, now))
         {
             return (PassStep.Hold, null);
         }
@@ -161,8 +161,9 @@ public sealed partial class OutboxSender
         return true;
     }
 
+    // Either way round: a send that now lies a whole interval in the future means the clock was set back.
     private bool ResendDue(OutboxEntry entry, DateTimeOffset now) =>
-        now.ToUnixTimeMilliseconds() - entry.LastSentAtMs >= opts.ResendInterval(entry.Resends).TotalMilliseconds;
+        Math.Abs(now.ToUnixTimeMilliseconds() - entry.LastSentAtMs) >= opts.ResendInterval(entry.Resends).TotalMilliseconds;
 
     private void StartOrReconnect(DateTimeOffset now)
     {
